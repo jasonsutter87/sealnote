@@ -190,3 +190,71 @@ test('mobile layout: one column at 375px, nothing wider than the screen', async 
   const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(scrollW).toBeLessThanOrEqual(375);
 });
+
+async function openWith(browser, link, password) {
+  const b = await browser.newPage();
+  await b.goto(link);
+  await b.fill('#password', password);
+  return b;
+}
+
+test('a burn that fails once is retried and the reader sees it deleted (MBK-001)', async ({ page, browser }) => {
+  const { link, password } = await sealNote(page);
+  const b = await openWith(browser, link, password);
+  let calls = 0;
+  await b.route('**/burn', (route) => (++calls === 1 ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
+  await b.click('#open');
+  await expect(b.locator('#plain')).toHaveText(SECRET);
+  await expect(b.locator('#burned')).toBeVisible();
+  await expect(b.locator('#burn-failed')).toBeHidden();
+  expect(calls).toBe(2);
+  const later = await browser.newPage();
+  await later.goto(link);
+  await expect(later.locator('#gone')).toBeVisible();
+});
+
+test('a burn that keeps failing is never shown as deleted; the reader is told and can retry (MBK-001)', async ({ page, browser }) => {
+  const { link, password } = await sealNote(page);
+  const b = await openWith(browser, link, password);
+  await b.route('**/burn', (route) => route.fulfill({ status: 429, headers: { 'retry-after': '1' }, body: '{}' }));
+  await b.click('#open');
+  await expect(b.locator('#plain')).toHaveText(SECRET);
+  await expect(b.locator('#burn-failed')).toBeVisible({ timeout: 15_000 });
+  await expect(b.locator('#burn-failed')).toContainText('still there');
+  await expect(b.locator('#burned')).toBeHidden();
+  await expect(b.locator('#delete-now')).toBeVisible();
+  // The note really is still on the server.
+  expect((await b.request.get(new URL(link).pathname.replace('/n/', '/api/notes/'))).status()).toBe(200);
+
+  await b.unroute('**/burn');
+  await b.click('#delete-now');
+  await expect(b.locator('#burned')).toBeVisible();
+  await expect(b.locator('#burn-failed')).toBeHidden();
+  expect((await b.request.get(new URL(link).pathname.replace('/n/', '/api/notes/'))).status()).toBe(404);
+});
+
+test('if the sender edits while the reader has the page open, the reader gets the new text and it still burns (MBK-001)', async ({ page, browser }) => {
+  const { link, password, manage } = await sealNote(page);
+  const b = await openWith(browser, link, password);
+  // Pause the reader's burn until the sender has edited.
+  const m = await browser.newPage();
+  await m.goto(manage);
+  await m.click('#start-edit');
+  await m.fill('#password', password);
+  await m.click('#open');
+  await m.fill('#note', 'STRIPE_KEY=sk_test_rotated');
+  let release;
+  const held = new Promise((r) => (release = r));
+  await b.route('**/burn', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await b.click('#open');
+  await expect(b.locator('#plain')).toHaveText(SECRET);
+  await m.click('#save');
+  await expect(m.locator('#saved')).toBeVisible();
+  release();
+  await expect(b.locator('#plain')).toHaveText('STRIPE_KEY=sk_test_rotated', { timeout: 15_000 });
+  await expect(b.locator('#burned')).toBeVisible();
+  await expect(b.locator('#meta')).toContainText('updated');
+});
