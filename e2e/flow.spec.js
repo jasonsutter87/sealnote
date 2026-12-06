@@ -298,3 +298,15 @@ test('a note that is too big is refused before sealing, with a clear message (MB
   await expect(page.locator('#compose-error')).toContainText('too big');
   await expect(page.locator('#done')).toBeHidden();
 });
+
+test('the reader page reminds people the note is written by the sender, before and after opening (MBK-009)', async ({ page, browser }) => {
+  const { link, password } = await sealNote(page);
+  const b = await browser.newPage();
+  await b.goto(link);
+  await expect(b.locator('#trust-note')).toBeVisible();
+  await expect(b.locator('#trust-note')).toContainText('never asks you to log in, pay');
+  await b.fill('#password', password);
+  await b.click('#open');
+  await expect(b.locator('#plain')).toHaveText(SECRET);
+  await expect(b.locator('#trust-note')).toBeVisible();
+});
