@@ -431,3 +431,70 @@ test('with TRUSTED_PEERS, proxy headers from anyone else are ignored (MBK-004)',
   assert.equal((await post(trusted.base, '203.0.113.1')).status, 201);
   assert.equal((await post(trusted.base, '203.0.113.2')).status, 201);
 });
+
+test('a total storage cap refuses creates with 507 and frees up when notes go (MBK-002)', async (t) => {
+  const s = await boot({ maxStorageBytes: 1500 });
+  t.after(s.close);
+  const ids = [];
+  let refused;
+  for (let i = 0; i < 20 && !refused; i++) {
+    const r = await makeNote(s.api);
+    if (r.res.status === 201) ids.push(r.body.id);
+    else refused = r;
+  }
+  assert.ok(ids.length >= 1 && ids.length < 20, `accepted ${ids.length}`);
+  assert.equal(refused.res.status, 507);
+  assert.match(refused.body.error, /full/);
+  // Deleting one makes room again.
+  assert.equal((await s.api(`/api/notes/${ids[0]}/delete`, { method: 'POST', body: { manageKey: MANAGE.manageKey } })).status, 204);
+  assert.equal((await makeNote(s.api)).res.status, 201);
+  // Edits can't grow a note past the cap either.
+  const big = await seal('X'.repeat(3000), 'pw', FAST);
+  const r = await s.api(`/api/notes/${ids[1]}/edit`, { method: 'POST', body: { manageKey: MANAGE.manageKey, envelope: big.envelope, proofHash: big.proofHash } });
+  assert.equal(r.status, 507);
+});
+
+test('expiry gives storage back to the cap (MBK-002)', async (t) => {
+  const s = await boot({ maxStorageBytes: 1500 });
+  t.after(s.close);
+  while ((await makeNote(s.api, { ttl: '1h' })).res.status === 201);
+  s.tick(3600_000 + 1);
+  s.app.purge();
+  assert.equal((await makeNote(s.api)).res.status, 201);
+});
+
+test('IPv6 addresses are limited per /64, not per address (MBK-002)', async () => {
+  const { ipBucket } = await import('../server.js');
+  assert.equal(ipBucket('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), ipBucket('2001:0db8:0001:0002::1'));
+  assert.equal(ipBucket('2001:db8:1:2::1'), ipBucket('2001:DB8:1:2:ffff:ffff:ffff:ffff'));
+  assert.notEqual(ipBucket('2001:db8:1:2::1'), ipBucket('2001:db8:1:3::1'));
+  assert.equal(ipBucket('::ffff:203.0.113.9'), '203.0.113.9');
+  assert.equal(ipBucket('203.0.113.9'), '203.0.113.9');
+  assert.equal(ipBucket('::1'), ipBucket('0:0:0:0:5::9'));
+  assert.equal(ipBucket('fe80::1%en0'), ipBucket('fe80::2'));
+  assert.equal(ipBucket('?'), '?');
+});
+
+test('rotating through one IPv6 /64 does not escape the create limit (MBK-002)', async (t) => {
+  const s = await boot({ trustProxy: 'cloudflare', limits: { create: 2 } });
+  t.after(s.close);
+  const sealed = await seal('x', 'pw', FAST);
+  const post = (cf) =>
+    fetch(s.base + '/api/notes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': cf },
+      body: JSON.stringify({ envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' }),
+    });
+  assert.equal((await post('2001:db8:1:2::1')).status, 201);
+  assert.equal((await post('2001:db8:1:2::2')).status, 201);
+  assert.equal((await post('2001:db8:1:2:dead:beef::3')).status, 429);
+  assert.equal((await post('2001:db8:1:9::1')).status, 201);
+});
+
+test('the limiter map is bounded (MBK-002)', async () => {
+  const { Limiter } = await import('../server.js');
+  const l = new Limiter(5, 60_000, 100);
+  for (let i = 0; i < 1000; i++) l.take('k' + i);
+  assert.ok(l.hits.size <= 100);
+  assert.equal(l.hits.has('k999'), true);
+});

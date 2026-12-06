@@ -76,15 +76,35 @@ export function parseTrustProxy(value) {
 
 const peerName = (addr) => String(addr || '').replace(/^::ffff:/i, '').toLowerCase();
 
-class Limiter {
-  constructor(max, windowMs) {
+// Rate limits count per visitor. One person on IPv6 controls a whole /64 (billions
+// of addresses), so IPv6 addresses are grouped by their first 64 bits.
+export function ipBucket(ip) {
+  const addr = String(ip).split('%')[0].toLowerCase();
+  const mapped = addr.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mapped) return mapped[1];
+  if (!addr.includes(':')) return addr;
+  const [head, tail] = addr.split('::');
+  const groups = (x) => (x ? x.split(':') : []);
+  const first = groups(head);
+  const last = tail === undefined ? [] : groups(tail);
+  const all = tail === undefined ? first : [...first, ...Array(Math.max(0, 8 - first.length - last.length)).fill('0'), ...last];
+  const bits = all.slice(0, 4).map((g) => parseInt(g, 16));
+  if (bits.length < 4 || bits.some(Number.isNaN)) return addr; // not an address we understand: use it as is
+  return bits.map((n) => n.toString(16)).join(':') + '::/64';
+}
+
+export class Limiter {
+  constructor(max, windowMs, maxKeys = 100_000) {
     this.max = max;
     this.windowMs = windowMs;
+    this.maxKeys = maxKeys;
     this.hits = new Map();
   }
   take(key, now = Date.now()) {
     const h = this.hits.get(key);
     if (!h || now - h.start > this.windowMs) {
+      // A flood of distinct addresses must not grow memory without end: drop the oldest.
+      if (!h && this.hits.size >= this.maxKeys) this.hits.delete(this.hits.keys().next().value);
       this.hits.set(key, { start: now, n: 1 });
       return true;
     }
@@ -123,7 +143,7 @@ function validEnvelope(e) {
   );
 }
 
-export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustProxy = false, trustedPeers = null, limits = {} } = {}) {
+export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustProxy = false, trustedPeers = null, maxStorageBytes = 256 * 1024 * 1024, limits = {} } = {}) {
   const peers = trustedPeers ? new Set(trustedPeers.map(peerName)) : null;
   const db = new DatabaseSync(dbPath);
   db.exec(`
@@ -152,6 +172,12 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     purge: db.prepare('DELETE FROM notes WHERE expires_at <= ?'),
   };
 
+  // Total size of all stored envelopes, kept as a running count. Creates are
+  // refused once it would pass the cap, so nobody can fill the disk.
+  const countStored = () => db.prepare('SELECT COALESCE(SUM(length(envelope)), 0) AS n FROM notes').get().n;
+  let storedBytes = countStored();
+  const FULL = { error: 'this sealnote server is full right now, try again later' };
+
   const createLimit = new Limiter(limits.create ?? 30, 10 * 60_000);
   const readLimit = new Limiter(limits.read ?? 120, 60_000);
   const authLimit = new Limiter(limits.auth ?? 30, 10 * 60_000); // burn, edit, delete
@@ -166,8 +192,9 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
       report(err);
     }
   };
-  const erase = (id) => {
-    q.del.run(id);
+  const erase = (row) => {
+    q.del.run(row.id);
+    storedBytes -= row.envelope.length;
     scrub();
   };
 
@@ -175,7 +202,10 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   // would otherwise crash the process, and again on every restart.
   const purge = () => {
     try {
-      if (q.purge.run(now()).changes > 0) scrub();
+      if (q.purge.run(now()).changes > 0) {
+        storedBytes = countStored();
+        scrub();
+      }
     } catch (err) {
       report(err);
     }
@@ -245,7 +275,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     } catch {
       return send(res, 400, { error: 'bad request' });
     }
-    const ip = clientIp(req);
+    const ip = ipBucket(clientIp(req));
 
     if (req.method === 'GET' && STATIC[p]) return serveFile(res, ...STATIC[p]);
     if (req.method === 'GET' && /^\/n\/[A-Za-z0-9_-]{22}$/.test(p)) return serveFile(res, 'note.html', 'text/html; charset=utf-8');
@@ -260,9 +290,12 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
       if (!validEnvelope(body.envelope)) return send(res, 400, { error: 'invalid envelope' });
       if (!isKey(body.proofHash)) return send(res, 400, { error: 'invalid proofHash' });
       if (!isKey(body.manageHash)) return send(res, 400, { error: 'invalid manageHash' });
+      const stored = cleanEnvelope(body.envelope);
+      if (storedBytes + stored.length > maxStorageBytes) return send(res, 507, FULL);
       const id = randomBytes(16).toString('base64url');
       const t = now();
-      q.insert.run(id, cleanEnvelope(body.envelope), body.proofHash, body.manageHash, body.burn === false ? 0 : 1, t, t + ttl * 1000);
+      q.insert.run(id, stored, body.proofHash, body.manageHash, body.burn === false ? 0 : 1, t, t + ttl * 1000);
+      storedBytes += stored.length;
       return send(res, 201, { id, expiresAt: t + ttl * 1000 });
     }
 
@@ -287,19 +320,22 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
         if (action === 'burn') {
           // The reader proves they decrypted it; only then can they destroy it.
           if (!secretMatches(body.proof, row.proof_hash)) return send(res, 403, { error: 'proof rejected' });
-          erase(id);
+          erase(row);
           return send(res, 204);
         }
 
         // edit and delete need the sender's manage key.
         if (!secretMatches(body.manageKey, row.manage_hash)) return send(res, 403, { error: 'manage key rejected' });
         if (action === 'delete') {
-          erase(id);
+          erase(row);
           return send(res, 204);
         }
         if (!validEnvelope(body.envelope)) return send(res, 400, { error: 'invalid envelope' });
         if (!isKey(body.proofHash)) return send(res, 400, { error: 'invalid proofHash' });
-        q.update.run(cleanEnvelope(body.envelope), body.proofHash, id);
+        const stored = cleanEnvelope(body.envelope);
+        if (storedBytes - row.envelope.length + stored.length > maxStorageBytes) return send(res, 507, FULL);
+        q.update.run(stored, body.proofHash, id);
+        storedBytes += stored.length - row.envelope.length;
         scrub(); // the old ciphertext is still in the WAL until it is folded in and truncated
         return send(res, 200, { id, expiresAt: row.expires_at });
       }
@@ -343,7 +379,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   const trustedPeers = (process.env.TRUSTED_PEERS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const capMb = Number(process.env.SEALNOTE_MAX_STORAGE_MB ?? 256);
+  if (!(capMb > 0)) {
+    console.error(`sealnote: SEALNOTE_MAX_STORAGE_MB must be a positive number, not "${process.env.SEALNOTE_MAX_STORAGE_MB}"`);
+    process.exit(1);
+  }
   const app = createApp({
+    maxStorageBytes: Math.floor(capMb * 1024 * 1024),
     dbPath: path.join(dataDir, 'sealnote.db'),
     trustProxy,
     trustedPeers: trustedPeers.length ? trustedPeers : null,

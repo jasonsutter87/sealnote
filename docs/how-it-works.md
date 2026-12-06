@@ -158,7 +158,7 @@ The note is encrypted with AES-256-GCM, using a random 12-byte IV and `sealnote 
 | `POST /api/notes/:id/edit` | `manageKey`, new envelope | replaces the note, keeps its expiry |
 | `POST /api/notes/:id/delete` | `manageKey` | deletes the note |
 
-Secrets are checked by comparing SHA-256 hashes in constant time. Create, read, burn, edit and delete are rate limited per IP.
+Secrets are checked by comparing SHA-256 hashes in constant time. Create and read are rate limited per visitor (IPv6 per /64 block), wrong secrets on burn, edit and delete are limited too, and the server refuses new notes once a total size cap is reached.
 
 ### Why both a link key and a password?
 

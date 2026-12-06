@@ -68,7 +68,19 @@ No `npm install` is needed to run it: there are no runtime dependencies. (`npm i
 | `SEALNOTE_DATA` | `./data` (`/data` in Docker) | Folder for `sealnote.db` |
 | `TRUST_PROXY` | off | Behind a reverse proxy, so rate limits see each visitor's real IP instead of the proxy's. `1` (or `true`) reads the last `X-Forwarded-For` entry (the one your proxy added). `cloudflare` reads `CF-Connecting-IP`. Any other value stops the server at startup. Read [which value you need](#which-trust_proxy-value-do-i-need) first. |
 | `TRUSTED_PEERS` | empty | Comma-separated addresses your proxy connects from. When set, `TRUST_PROXY` headers are believed only from those addresses. |
+| `SEALNOTE_MAX_STORAGE_MB` | `256` | Most data the server will hold, counting every stored note. When it is full, new notes are refused with "this sealnote server is full right now" until notes expire or are opened. Reading, opening, editing and deleting keep working. |
 | `SEALNOTE_SWEEP_MS` | `60000` | How often expired notes are erased, in milliseconds |
+
+## Abuse and limits
+
+sealnote is anonymous: anyone who can reach a public instance can seal a note. The limits that keep one visitor from filling it up:
+
+- 30 new notes per 10 minutes per visitor. IPv6 visitors are counted per /64 block, so rotating through addresses doesn't help.
+- A note is at most about 150 KB.
+- The `SEALNOTE_MAX_STORAGE_MB` cap above, for everyone together.
+- Wrong secrets on open, edit and delete are limited per visitor. Right ones never are, so nobody can use up your readers' allowance by sending junk.
+
+If your instance is only for clients, put it behind something that keeps strangers out (a VPN, Cloudflare Access, or basic auth on the create page).
 
 ## Checking it works
 

@@ -16,6 +16,9 @@ services:
 
     volumes:
       - sealnote-data:/data
+    init: true
+    mem_limit: 256m
+    pids_limit: 100
     read_only: true
     tmpfs:
       - /tmp
