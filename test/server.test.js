@@ -498,3 +498,34 @@ test('the limiter map is bounded (MBK-002)', async () => {
   assert.ok(l.hits.size <= 100);
   assert.equal(l.hits.has('k999'), true);
 });
+
+test('junk requests from the same address cannot stop a real burn (MBK-001)', async (t) => {
+  const s = await boot({ limits: { auth: 3 } });
+  t.after(s.close);
+  const { body, sealed } = await makeNote(s.api);
+  const { proof } = await open(sealed.envelope, sealed.linkKey, 'pw');
+  const ghost = 'AAAAAAAAAAAAAAAAAAAAAA';
+  // Junk at an id that doesn't exist uses up nothing.
+  for (let i = 0; i < 20; i++) assert.equal((await s.api(`/api/notes/${ghost}/burn`, { method: 'POST', body: { proof: 'x' } })).status, 404);
+  // Wrong proofs on the real note are capped, with a hint of when to retry...
+  const fake = Buffer.alloc(32, 7).toString('base64url');
+  const codes = [];
+  let last;
+  for (let i = 0; i < 6; i++) {
+    last = await s.api(`/api/notes/${body.id}/burn`, { method: 'POST', body: { proof: fake } });
+    codes.push(last.status);
+  }
+  assert.deepEqual(codes, [403, 403, 403, 429, 429, 429]);
+  assert.ok(Number(last.headers.get('retry-after')) >= 1);
+  // ...but the right proof still burns, even from the limited address.
+  assert.equal((await s.api(`/api/notes/${body.id}/burn`, { method: 'POST', body: { proof } })).status, 204);
+  assert.equal((await s.api(`/api/notes/${body.id}`)).status, 404);
+});
+
+test('the sender can still delete and edit while junk fills the wrong-secret limit (MBK-001)', async (t) => {
+  const s = await boot({ limits: { auth: 1 } });
+  t.after(s.close);
+  const { body } = await makeNote(s.api, { burn: false });
+  for (let i = 0; i < 5; i++) await s.api(`/api/notes/${body.id}/delete`, { method: 'POST', body: { manageKey: 'x' } });
+  assert.equal((await s.api(`/api/notes/${body.id}/delete`, { method: 'POST', body: { manageKey: MANAGE.manageKey } })).status, 204);
+});

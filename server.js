@@ -111,6 +111,10 @@ export class Limiter {
     h.n += 1;
     return h.n <= this.max;
   }
+  retryAfter(key, now = Date.now()) {
+    const h = this.hits.get(key);
+    return h ? Math.max(1, Math.ceil((h.start + this.windowMs - now) / 1000)) : 1;
+  }
   sweep(now = Date.now()) {
     for (const [k, h] of this.hits) if (now - h.start > this.windowMs) this.hits.delete(k);
   }
@@ -180,7 +184,10 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
 
   const createLimit = new Limiter(limits.create ?? 30, 10 * 60_000);
   const readLimit = new Limiter(limits.read ?? 120, 60_000);
-  const authLimit = new Limiter(limits.auth ?? 30, 10 * 60_000); // burn, edit, delete
+  // Counts only WRONG secrets on burn, edit and delete. A right secret is never
+  // limited, so junk sent from a shared address can't stop a real reader from
+  // burning their note, and guessing a secret is still capped.
+  const authLimit = new Limiter(limits.auth ?? 30, 10 * 60_000);
 
   // Erase for real: drop the rows, then fold the WAL (which still holds old
   // page copies) back into the main file and truncate it to zero bytes.
@@ -229,9 +236,9 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     return ip || req.socket.remoteAddress || '?';
   };
 
-  function send(res, status, body, type = 'application/json; charset=utf-8') {
+  function send(res, status, body, type = 'application/json; charset=utf-8', headers = {}) {
     const payload = body === undefined ? '' : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
-    res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': type });
+    res.writeHead(status, { ...SECURITY_HEADERS, ...headers, 'Content-Type': type });
     res.end(payload);
   }
 
@@ -283,7 +290,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     if (req.method === 'GET' && p === '/healthz') return send(res, 200, { ok: true });
 
     if (req.method === 'POST' && p === '/api/notes') {
-      if (!createLimit.take(ip)) return send(res, 429, { error: 'too many notes, try again later' });
+      if (!createLimit.take(ip)) return send(res, 429, { error: 'too many notes, try again later' }, undefined, { 'Retry-After': String(createLimit.retryAfter(ip)) });
       const body = await readJson(req);
       const ttl = typeof body.ttl === 'string' && Object.hasOwn(TTLS, body.ttl) ? TTLS[body.ttl] : 0;
       if (!ttl) return send(res, 400, { error: 'ttl must be one of ' + Object.keys(TTLS).join(', ') });
@@ -305,28 +312,25 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
       if (!ID_RE.test(id)) return send(res, 404, { error: 'note not found' });
 
       if (req.method === 'GET' && !action) {
-        if (!readLimit.take(ip)) return send(res, 429, { error: 'slow down' });
+        if (!readLimit.take(ip)) return send(res, 429, { error: 'slow down' }, undefined, { 'Retry-After': String(readLimit.retryAfter(ip)) });
         const row = q.get.get(id, now());
         if (!row) return send(res, 404, { error: 'note not found' });
         return send(res, 200, { envelope: JSON.parse(row.envelope), burn: !!row.burn, expiresAt: row.expires_at });
       }
 
       if (req.method === 'POST' && action) {
-        if (!authLimit.take(ip)) return send(res, 429, { error: 'slow down' });
         const body = await readJson(req);
         const row = q.get.get(id, now());
         if (!row) return send(res, 404, { error: 'note not found' });
 
-        if (action === 'burn') {
-          // The reader proves they decrypted it; only then can they destroy it.
-          if (!secretMatches(body.proof, row.proof_hash)) return send(res, 403, { error: 'proof rejected' });
-          erase(row);
-          return send(res, 204);
+        // burn needs the reader's proof (only a real unlock produces it); edit and
+        // delete need the sender's manage key.
+        const ok = action === 'burn' ? secretMatches(body.proof, row.proof_hash) : secretMatches(body.manageKey, row.manage_hash);
+        if (!ok) {
+          if (!authLimit.take(ip)) return send(res, 429, { error: 'slow down' }, undefined, { 'Retry-After': String(authLimit.retryAfter(ip)) });
+          return send(res, 403, { error: action === 'burn' ? 'proof rejected' : 'manage key rejected' });
         }
-
-        // edit and delete need the sender's manage key.
-        if (!secretMatches(body.manageKey, row.manage_hash)) return send(res, 403, { error: 'manage key rejected' });
-        if (action === 'delete') {
+        if (action !== 'edit') {
           erase(row);
           return send(res, 204);
         }
