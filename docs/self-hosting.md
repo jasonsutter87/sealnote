@@ -30,6 +30,25 @@ That file is also in the repo as [`Caddyfile.example`](../Caddyfile.example). ng
 
 **No public IP, or don't want to open ports?** A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) works well: it connects out from your server, and Cloudflare serves HTTPS. Point it at `http://localhost:8787` and set `TRUST_PROXY=cloudflare`.
 
+### Which `TRUST_PROXY` value do I need?
+
+Rate limits are per visitor. Behind a proxy, sealnote can only see the visitor's address if the proxy reports it, and it must believe only a proxy it can trust. Pick the row that matches how traffic reaches the container:
+
+| How visitors reach sealnote | `TRUST_PROXY` |
+|---|---|
+| Straight to the port, or you are just trying it out | leave it unset (the default) |
+| Through Caddy, nginx, Traefik or another reverse proxy you run | `1` |
+| Through Cloudflare, or a Cloudflare Tunnel | `cloudflare` |
+
+**Never set it to anything but unset unless only that proxy can reach the port.** With `1` or `cloudflare`, the address comes from a header, and anyone who can connect to the port directly can write that header and slip past every rate limit. That is why compose publishes the port on `127.0.0.1` only. Don't change that to `0.0.0.0` or run `docker run -p 8787:8787`, and keep your firewall closed on 8787.
+
+Two safety nets:
+
+- An unrecognised value (a typo like `cloudfare`) stops the server at startup with a clear message instead of silently switching the limits off.
+- Optionally set `TRUSTED_PEERS` to a comma-separated list of the addresses your proxy connects from (for example `127.0.0.1`). The header is then believed only on connections from those addresses. Leave it empty if you can't pin the address, such as a proxy in another Docker container.
+
+With the compose file, set the value in your shell or a `.env` file next to it, for example `TRUST_PROXY=cloudflare docker compose up -d`. It is off unless you do.
+
 ## Option 2: Node directly
 
 ```sh
@@ -47,7 +66,8 @@ No `npm install` is needed to run it: there are no runtime dependencies. (`npm i
 | `PORT` | `8787` | Port to listen on |
 | `HOST` | `127.0.0.1` (`0.0.0.0` in Docker) | Address to listen on |
 | `SEALNOTE_DATA` | `./data` (`/data` in Docker) | Folder for `sealnote.db` |
-| `TRUST_PROXY` | off | Behind a reverse proxy, so rate limits see each visitor's real IP instead of the proxy's. `1` reads the last `X-Forwarded-For` entry (the one your proxy added). `cloudflare` reads `CF-Connecting-IP`; use it behind Cloudflare or a Cloudflare Tunnel. |
+| `TRUST_PROXY` | off | Behind a reverse proxy, so rate limits see each visitor's real IP instead of the proxy's. `1` (or `true`) reads the last `X-Forwarded-For` entry (the one your proxy added). `cloudflare` reads `CF-Connecting-IP`. Any other value stops the server at startup. Read [which value you need](#which-trust_proxy-value-do-i-need) first. |
+| `TRUSTED_PEERS` | empty | Comma-separated addresses your proxy connects from. When set, `TRUST_PROXY` headers are believed only from those addresses. |
 | `SEALNOTE_SWEEP_MS` | `60000` | How often expired notes are erased, in milliseconds |
 
 ## Checking it works

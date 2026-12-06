@@ -386,3 +386,48 @@ test('only a sane PBKDF2 iteration count is accepted (MBK-008)', async (t) => {
   const ok = await s.api('/api/notes', { method: 'POST', body: { envelope: { ...sealed.envelope, iter: 1_000_000 }, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' } });
   assert.equal(ok.status, 201);
 });
+
+test('TRUST_PROXY accepts known values and refuses everything else (MBK-004)', async () => {
+  const { parseTrustProxy } = await import('../server.js');
+  for (const v of [undefined, '', '0', 'off', 'false']) assert.equal(parseTrustProxy(v), false, String(v));
+  for (const v of ['1', 'true', 'TRUE']) assert.equal(parseTrustProxy(v), true, v);
+  assert.equal(parseTrustProxy('cloudflare'), 'cloudflare');
+  for (const v of ['cloudfare', 'yes please', '2', 'xff']) assert.throws(() => parseTrustProxy(v), /TRUST_PROXY/, v);
+});
+
+test('a bad TRUST_PROXY stops the server at startup (MBK-004)', async () => {
+  const { spawn } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const child = spawn(process.execPath, ['--no-warnings', 'server.js'], {
+    env: { ...process.env, TRUST_PROXY: 'cloudfare', PORT: '0', SEALNOTE_DATA: mkdtempSync(tmpdir() + '/sealnote-') },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let err = '';
+  child.stderr.on('data', (d) => (err += d));
+  const timer = setTimeout(() => child.kill(), 5000);
+  const code = await new Promise((r) => child.on('exit', r));
+  clearTimeout(timer);
+  assert.equal(code, 1);
+  assert.match(err, /TRUST_PROXY must be/);
+});
+
+test('with TRUSTED_PEERS, proxy headers from anyone else are ignored (MBK-004)', async (t) => {
+  const sealed = await seal('x', 'pw', FAST);
+  const post = (base, cf) =>
+    fetch(base + '/api/notes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': cf },
+      body: JSON.stringify({ envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' }),
+    });
+  // We connect from 127.0.0.1, which is not the trusted peer here: the forged header is ignored.
+  const stranger = await boot({ trustProxy: 'cloudflare', trustedPeers: ['10.9.9.9'], limits: { create: 1 } });
+  t.after(stranger.close);
+  assert.equal((await post(stranger.base, '203.0.113.1')).status, 201);
+  assert.equal((await post(stranger.base, '203.0.113.2')).status, 429);
+  // From the trusted peer (loopback, also written as an IPv4-mapped address) the header counts.
+  const trusted = await boot({ trustProxy: 'cloudflare', trustedPeers: ['::ffff:127.0.0.1'], limits: { create: 1 } });
+  t.after(trusted.close);
+  assert.equal((await post(trusted.base, '203.0.113.1')).status, 201);
+  assert.equal((await post(trusted.base, '203.0.113.2')).status, 201);
+});

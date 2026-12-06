@@ -64,6 +64,18 @@ function storageProblem(err) {
   return { status: 503, message: 'the note store is unavailable right now, try again shortly' };
 }
 
+// TRUST_PROXY must say exactly which kind of proxy sits in front, or nothing.
+// A typo must stop the server, not quietly change who the rate limits see.
+export function parseTrustProxy(value) {
+  const v = String(value ?? '').trim().toLowerCase();
+  if (['', '0', 'off', 'false', 'no'].includes(v)) return false;
+  if (['1', 'true', 'on', 'yes'].includes(v)) return true;
+  if (v === 'cloudflare') return 'cloudflare';
+  throw new Error(`TRUST_PROXY must be unset, 1 (or true) or cloudflare, not "${value}"`);
+}
+
+const peerName = (addr) => String(addr || '').replace(/^::ffff:/i, '').toLowerCase();
+
 class Limiter {
   constructor(max, windowMs) {
     this.max = max;
@@ -111,7 +123,8 @@ function validEnvelope(e) {
   );
 }
 
-export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustProxy = false, limits = {} } = {}) {
+export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustProxy = false, trustedPeers = null, limits = {} } = {}) {
+  const peers = trustedPeers ? new Set(trustedPeers.map(peerName)) : null;
   const db = new DatabaseSync(dbPath);
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -176,10 +189,13 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   // could have written themselves:
   //   'cloudflare': CF-Connecting-IP, which Cloudflare always overwrites
   //   true / '1':   the LAST X-Forwarded-For entry, the one our own proxy appended
+  // With trustedPeers set, the headers count only when the connection itself
+  // comes from one of those addresses, so a stray direct visitor can't forge them.
   const clientIp = (req) => {
     let ip = '';
-    if (trustProxy === 'cloudflare') ip = String(req.headers['cf-connecting-ip'] || '').trim();
-    else if (trustProxy) ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
+    const believe = trustProxy && (!peers || peers.has(peerName(req.socket.remoteAddress)));
+    if (believe && trustProxy === 'cloudflare') ip = String(req.headers['cf-connecting-ip'] || '').trim();
+    else if (believe) ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
     return ip || req.socket.remoteAddress || '?';
   };
 
@@ -319,6 +335,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await mkdir(dataDir, { recursive: true });
   const port = Number(process.env.PORT || 8787);
   const host = process.env.HOST || '127.0.0.1';
-  const app = createApp({ dbPath: path.join(dataDir, 'sealnote.db'), trustProxy: process.env.TRUST_PROXY === 'cloudflare' ? 'cloudflare' : process.env.TRUST_PROXY === '1' });
+  let trustProxy;
+  try {
+    trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+  } catch (err) {
+    console.error(`sealnote: ${err.message}`);
+    process.exit(1);
+  }
+  const trustedPeers = (process.env.TRUSTED_PEERS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const app = createApp({
+    dbPath: path.join(dataDir, 'sealnote.db'),
+    trustProxy,
+    trustedPeers: trustedPeers.length ? trustedPeers : null,
+  });
   app.listen(port, host, () => console.log(`sealnote on http://${host}:${port}`));
 }
