@@ -310,3 +310,16 @@ test('the reader page reminds people the note is written by the sender, before a
   await expect(b.locator('#plain')).toHaveText(SECRET);
   await expect(b.locator('#trust-note')).toBeVisible();
 });
+
+test('an edit that is too big says so in plain words before saving (MBK-032)', async ({ page, browser }) => {
+  const { manage, password } = await sealNote(page);
+  const m = await browser.newPage();
+  await m.goto(manage);
+  await m.click('#start-edit');
+  await m.fill('#password', password);
+  await m.click('#open');
+  await m.fill('#note', 'A'.repeat(70_000));
+  await m.click('#save');
+  await expect(m.locator('#save-error')).toContainText('too big');
+  await expect(m.locator('#save-error')).not.toContainText('server said');
+});

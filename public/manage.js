@@ -14,6 +14,8 @@ const api = (action, body) =>
   });
 
 const KEY_43 = /^[A-Za-z0-9_-]{43}$/;
+// Same limit as the create page; the server refuses anything bigger.
+const MAX_NOTE_BYTES = 64_000;
 let note = null;
 let password = '';
 
@@ -97,6 +99,9 @@ $('save').addEventListener('click', async () => {
   setError('save-error');
   show('saved', false);
   if (!$('note').value) return setError('save-error', 'The note is empty. To remove it, use Delete instead.');
+  if (new TextEncoder().encode($('note').value).length > MAX_NOTE_BYTES) {
+    return setError('save-error', `That's too big. A note can be up to ${MAX_NOTE_BYTES / 1000} KB. Cut some out and save again.`);
+  }
   const btn = $('save');
   btn.disabled = true;
   btn.textContent = 'Saving…';
