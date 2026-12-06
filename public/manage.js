@@ -1,5 +1,5 @@
 import { open, seal } from './crypto.js';
-import { $, show, setError, when } from './ui.js';
+import { $, show, setError, when, setGutter, countKeys, plural } from './ui.js';
 
 const id = location.pathname.split('/').pop();
 const [linkKey = '', manageKey = ''] = location.hash.slice(1).split('.');
@@ -13,25 +13,32 @@ const api = (action, body) =>
 let note = null;
 let password = '';
 
-function gone() {
-  for (const s of ['loading', 'manage', 'unlock', 'editor']) show(s, false);
-  show('gone');
+function solo(section) {
+  for (const s of ['loading', 'manage', 'unlock', 'editor', 'window']) show(s, false);
+  $('desk').classList.add('solo');
+  show(section);
+}
+const gone = () => solo('gone');
+
+function editorMeta() {
+  const keys = countKeys($('note').value);
+  $('meta').textContent = `${keys ? plural(keys, 'key') + ' · ' : ''}editing · same link and password after you save`;
+  setGutter($('gutter'), $('note').value);
 }
 
 async function load() {
   if (linkKey.length !== 43 || manageKey.length !== 43) {
-    show('loading', false);
-    return show('bad-link');
+    return solo('bad-link');
   }
   const res = await fetch(`/api/notes/${encodeURIComponent(id)}`);
   show('loading', false);
   if (res.status === 404) return gone();
   if (!res.ok) return setError('manage-error', `Couldn't load the note: server said ${res.status}`), show('manage');
   note = await res.json();
-  $('expires').textContent = `Expires ${when(note.expiresAt)}.`;
-  $('burn-state').textContent = note.burn
-    ? 'It will be destroyed the first time someone opens it.'
-    : 'It can be opened more than once until it expires.';
+  $('expires').textContent = when(note.expiresAt);
+  $('burn-state').textContent = note.burn ? 'Destroyed the first time' : 'Can be opened again until it expires';
+  $('cipher').textContent = note.envelope.ct;
+  show('window');
   show('manage');
 }
 
@@ -65,6 +72,10 @@ async function unlock() {
     password = pw;
     $('password').value = '';
     $('note').value = plaintext;
+    show('cipher', false);
+    show('note');
+    $('file').textContent = 'secret';
+    editorMeta();
     show('unlock', false);
     show('manage', false);
     show('editor');
@@ -100,8 +111,17 @@ $('save').addEventListener('click', async () => {
   }
 });
 
+$('note').addEventListener('input', editorMeta);
+$('note').addEventListener('scroll', () => ($('gutter').scrollTop = $('note').scrollTop));
+
 $('cancel').addEventListener('click', () => {
   $('note').value = '';
+  show('note', false);
+  show('cipher');
+  $('cipher').textContent = note.envelope.ct;
+  $('file').textContent = 'sealed note';
+  $('meta').textContent = 'This is what the server holds. Unlock it to edit.';
+  setGutter($('gutter'), '');
   password = '';
   show('editor', false);
   show('saved', false);

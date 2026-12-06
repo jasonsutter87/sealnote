@@ -84,7 +84,7 @@ test('sender edits through the manage link; reader gets the new text with the sa
   const { link, password, manage } = await sealNote(page);
   const m = await browser.newPage();
   await m.goto(manage);
-  await expect(m.locator('#burn-state')).toContainText('destroyed the first time');
+  await expect(m.locator('#burn-state')).toContainText(/destroyed the first time/i);
   await m.click('#start-edit');
   await m.fill('#password', 'wrong');
   await m.click('#open');
@@ -138,4 +138,55 @@ test('reader can delete a reusable note after opening it', async ({ page, browse
   const again = await browser.newPage();
   await again.goto(link);
   await expect(again.locator('#gone')).toBeVisible();
+});
+
+test('workbench editor: line numbers, key count, stamped ciphertext after sealing', async ({ page }) => {
+  await page.goto('/');
+  await page.fill('#note', '# prod\nA=1\nB=2');
+  await expect(page.locator('#gutter')).toHaveText('1\n2\n3');
+  await expect(page.locator('#meta')).toContainText('2 keys');
+  await page.fill('#password', 'long-enough-pw');
+  await page.click('#seal');
+  await expect(page.locator('#window')).toHaveClass(/stamped/);
+  await expect(page.locator('#sealed-text')).not.toBeEmpty();
+  await expect(page.locator('#note')).toBeHidden();
+  await page.click('#again');
+  await expect(page.locator('#note')).toBeVisible();
+  await expect(page.locator('#window')).not.toHaveClass(/stamped/);
+});
+
+test('opened note: keys highlighted, markup in a note is shown as text', async ({ page, browser }) => {
+  await page.goto('/');
+  await page.fill('#note', 'API_KEY=<img src=x onerror=alert(1)>');
+  await page.fill('#password', 'long-enough-pw');
+  await page.click('#seal');
+  await expect(page.locator('#done')).toBeVisible();
+  const link = await page.inputValue('#link');
+  const b = await browser.newPage();
+  await b.goto(link);
+  await b.fill('#password', 'long-enough-pw');
+  await b.click('#open');
+  await expect(b.locator('#plain .k')).toHaveText('API_KEY');
+  await expect(b.locator('#plain img')).toHaveCount(0);
+  await expect(b.locator('#plain')).toHaveText('API_KEY=<img src=x onerror=alert(1)>');
+  await expect(b.locator('#meta')).toContainText('1 key');
+});
+
+test('desktop layout: editor and panel sit side by side at 1280px', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const w = await page.locator('#window').boundingBox();
+  const p = await page.locator('.panel').boundingBox();
+  expect(p.x).toBeGreaterThan(w.x + w.width - 1);
+  expect(w.width).toBeGreaterThan(700);
+});
+
+test('mobile layout: one column at 375px, nothing wider than the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/');
+  const w = await page.locator('#window').boundingBox();
+  const p = await page.locator('.panel').boundingBox();
+  expect(p.y).toBeGreaterThan(w.y + w.height - 1);
+  const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(scrollW).toBeLessThanOrEqual(375);
 });

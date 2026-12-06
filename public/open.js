@@ -1,27 +1,33 @@
 import { open } from './crypto.js';
-import { $, show, setError, wireCopyButtons, when } from './ui.js';
+import { $, show, setError, wireCopyButtons, when, countKeys, renderEnv, setGutter, plural } from './ui.js';
 
 const id = location.pathname.split('/').pop();
 const linkKey = location.hash.slice(1);
 let note = null;
 let proof = null;
 
+function goneView() {
+  show('window', false);
+  $('desk').classList.add('solo');
+  show('gone');
+}
+
 async function load() {
   try {
     const res = await fetch(`/api/notes/${encodeURIComponent(id)}`);
     show('loading', false);
-    if (res.status === 404) return show('gone');
+    if (res.status === 404) return goneView();
     if (!res.ok) throw new Error(`server said ${res.status}`);
     note = await res.json();
   } catch (err) {
     show('loading', false);
     show('sealed');
-    $('cipher').textContent = '';
     show('unlock', false);
     $('expires').textContent = `Couldn't load the note: ${err.message}`;
     return;
   }
   $('cipher').textContent = note.envelope.ct;
+  show('window');
   $('expires').textContent = `Expires ${when(note.expiresAt)}.`;
   show('burn-hint', note.burn);
   if (!linkKey) {
@@ -43,7 +49,14 @@ async function unlock() {
     const opened = await open(note.envelope, linkKey, pw);
     const plaintext = opened.plaintext;
     proof = opened.proof;
-    $('plain').textContent = plaintext;
+    renderEnv($('plain'), plaintext);
+    setGutter($('gutter'), plaintext);
+    show('cipher', false);
+    show('plain');
+    $('window').classList.add('opened');
+    $('file').textContent = countKeys(plaintext) ? '.env' : 'note';
+    const keys = countKeys(plaintext);
+    $('meta').textContent = `${keys ? plural(keys, 'key') + ' · ' : ''}decrypted in this browser`;
     $('password').value = '';
     // Take the key out of the address bar and history.
     history.replaceState(null, '', location.pathname);
@@ -89,5 +102,6 @@ $('download').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
 
+$('plain').addEventListener('scroll', () => ($('gutter').scrollTop = $('plain').scrollTop));
 wireCopyButtons();
 load();

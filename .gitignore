@@ -3,3 +3,4 @@ data/
 *.db
 test-results/
 playwright-report/
+.design/*/shots/

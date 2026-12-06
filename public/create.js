@@ -1,5 +1,5 @@
 import { seal, newManageKey } from './crypto.js';
-import { $, show, setError, wireCopyButtons, when } from './ui.js';
+import { $, show, setError, wireCopyButtons, when, countKeys, setGutter, plural } from './ui.js';
 
 // Unambiguous characters only (no 0/O, 1/l/I), grouped so it can be read aloud.
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -17,7 +17,15 @@ function makePassword() {
 const note = $('note');
 const pw = $('password');
 
-note.addEventListener('input', () => ($('count').textContent = note.value.length.toLocaleString()));
+function refreshEditor() {
+  setGutter($('gutter'), note.value);
+  const keys = countKeys(note.value);
+  $('meta').textContent = note.value
+    ? `${keys ? plural(keys, 'key') + ' · ' : ''}${plural(note.value.length, 'character')} · stays in this tab until you seal it`
+    : 'stays in this tab until you seal it';
+}
+note.addEventListener('input', refreshEditor);
+note.addEventListener('scroll', () => ($('gutter').scrollTop = note.scrollTop));
 
 $('toggle-pw').addEventListener('click', (e) => {
   const showing = pw.type === 'text';
@@ -63,10 +71,16 @@ $('seal').addEventListener('click', async () => {
     $('manage-link').value = `${location.origin}/m/${body.id}#${linkKey}.${manageKey}`;
     $('done-meta').textContent =
       `Expires ${when(body.expiresAt)}` + ($('burn').checked ? ', or as soon as it is opened.' : '.');
-    // Drop the plaintext from the page now that it's sealed.
+    // Drop the plaintext from the page now that it's sealed, and show what the server got.
     note.value = '';
     pw.value = '';
-    $('count').textContent = '0';
+    $('sealed-text').textContent = envelope.ct;
+    setGutter($('gutter'), '');
+    show('note', false);
+    show('sealed-text');
+    $('file').textContent = 'secret';
+    $('meta').textContent = 'sealed · AES-256-GCM · this is all the server has';
+    $('window').classList.add('stamped');
     show('compose', false);
     show('done');
     $('link').select();
@@ -82,9 +96,15 @@ $('again').addEventListener('click', () => {
   $('link').value = '';
   $('pw-out').value = '';
   $('manage-link').value = '';
+  $('sealed-text').textContent = '';
+  show('sealed-text', false);
+  show('note');
+  $('window').classList.remove('stamped');
+  refreshEditor();
   show('done', false);
   show('compose');
   note.focus();
 });
 
+refreshEditor();
 wireCopyButtons();

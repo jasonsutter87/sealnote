@@ -9,68 +9,76 @@
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <main class="wrap">
-    <header class="brand">
-      <span class="seal" aria-hidden="true"></span>
-      <div>
-        <h1>sealnote</h1>
-        <p class="tag">Send a secret without Slack. Sealed in your browser, so the server only holds scrambled text.</p>
+  <header class="top">
+    <a href="/"><span class="seal" aria-hidden="true"></span><b>sealnote</b></a>
+    <span class="tag">Send a secret without Slack</span>
+  </header>
+
+  <main class="desk">
+    <section class="window" id="window" aria-label="Your secret">
+      <div class="window-bar">
+        <span class="file" id="file">secret</span>
+        <span class="meta" id="meta">stays in this tab until you seal it</span>
       </div>
-    </header>
+      <div class="editor">
+        <pre class="gutter" id="gutter" aria-hidden="true">1</pre>
+        <label for="note" class="sr-only">Your secret</label>
+        <textarea id="note" spellcheck="false" autocomplete="off" wrap="off"
+          placeholder="Paste a .env file, an API key, a password…"></textarea>
+        <pre class="code cipher" id="sealed-text" hidden aria-label="Encrypted text"></pre>
+      </div>
+    </section>
 
-    <section id="compose" class="card">
-      <label for="note">Your secret</label>
-      <textarea id="note" rows="10" spellcheck="false" autocomplete="off"
-        placeholder="Paste a .env file, an API key, a password…"></textarea>
-      <p class="hint"><span id="count">0</span> characters · stays in this tab until you seal it</p>
+    <aside class="panel">
+      <section id="compose" aria-labelledby="compose-title">
+        <h1 id="compose-title">Seal it</h1>
+        <p class="lede">Your browser encrypts it. The server only ever holds scrambled text.</p>
 
-      <label for="password">Password the reader will type</label>
-      <div class="row">
+        <label for="password">Password the reader will type</label>
         <input id="password" type="password" autocomplete="new-password" spellcheck="false">
-        <button type="button" id="toggle-pw" class="ghost" aria-pressed="false">Show</button>
-        <button type="button" id="gen-pw" class="ghost">Make one</button>
-      </div>
-      <p class="hint" id="pw-hint">Send this password a different way than the link: a text message or a call.</p>
+        <div class="row">
+          <button type="button" id="toggle-pw" aria-pressed="false">Show</button>
+          <button type="button" id="gen-pw">Make one</button>
+        </div>
+        <p class="hint" id="pw-hint">Send it a different way than the link: a text message or a call.</p>
 
-      <div class="options">
-        <label class="inline">Expires after
+        <div class="pair">
+          <label for="ttl">Expires after</label>
           <select id="ttl">
             <option value="1h">1 hour</option>
             <option value="1d" selected>1 day</option>
             <option value="7d">7 days</option>
           </select>
-        </label>
-        <label class="inline check"><input type="checkbox" id="burn" checked> Destroy after it's opened once</label>
-      </div>
+        </div>
+        <label class="check"><input type="checkbox" id="burn" checked> Destroy after it's opened once</label>
 
-      <button type="button" id="seal" class="primary">Seal it</button>
-      <p class="error" id="compose-error" role="alert" hidden></p>
-    </section>
+        <button type="button" id="seal" class="primary block big">Seal it</button>
+        <p class="error" id="compose-error" role="alert" hidden></p>
+      </section>
 
-    <section id="done" class="card" hidden>
-      <h2>Sealed. Now send two things, two ways.</h2>
-      <ol class="steps">
-        <li>
-          <span class="step-label">1. The link (email it, or paste it in Slack)</span>
-          <div class="row"><input id="link" readonly><button type="button" class="ghost" data-copy="link">Copy link</button></div>
-        </li>
-        <li>
-          <span class="step-label">2. The password (text it, or say it on a call)</span>
-          <div class="row"><input id="pw-out" type="password" readonly><button type="button" class="ghost" data-copy="pw-out">Copy password</button></div>
-        </li>
-      </ol>
-      <div class="keep">
-        <span class="step-label">Keep this one: your manage link (don't send it)</span>
-        <div class="row"><input id="manage-link" readonly><button type="button" class="ghost" data-copy="manage-link">Copy</button></div>
-        <p class="hint">Open it later to edit the note or delete it. Anyone with it can change the note, so keep it to yourself.</p>
-      </div>
-      <p class="hint" id="done-meta"></p>
-      <p class="hint">Anyone who has only the link sees scrambled text. Anyone who has only the password has nothing to type it into.</p>
-      <button type="button" id="again" class="ghost">Seal another</button>
-    </section>
-
-    <footer class="foot">Encrypted with AES-256-GCM in your browser. The key is split between the link (the part after #, which browsers never send to the server) and the password.</footer>
+      <section id="done" aria-labelledby="done-title" hidden>
+        <h2 id="done-title">Sealed. Now send two things, two ways.</h2>
+        <p class="lede" id="done-meta"></p>
+        <div class="channel">
+          <label class="label" for="link">1. The link: email it, or paste it in Slack</label>
+          <div class="row"><input id="link" type="text" readonly><button type="button" data-copy="link">Copy link</button></div>
+        </div>
+        <div class="channel">
+          <label class="label" for="pw-out">2. The password: text it, or say it on a call</label>
+          <div class="row"><input id="pw-out" type="password" readonly><button type="button" data-copy="pw-out">Copy password</button></div>
+        </div>
+        <div class="channel keep">
+          <label class="label" for="manage-link">Keep this one: your manage link</label>
+          <div class="row"><input id="manage-link" type="text" readonly><button type="button" data-copy="manage-link">Copy</button></div>
+          <p class="hint">Edit or delete the note later. Don't send it: anyone with it can change the note.</p>
+        </div>
+        <hr class="divider">
+        <button type="button" id="again">Seal another</button>
+      </section>
+    </aside>
   </main>
+
+  <p class="foot">Encrypted with AES-256-GCM in your browser. The key is split between the link (the part after #, which browsers never send to a server) and the password.</p>
   <script type="module" src="/create.js"></script>
 </body>
 </html>
