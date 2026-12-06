@@ -338,3 +338,39 @@ test('odd input gets a clean 400, never a 500 or a stack trace in the log (MBK-0
   assert.equal(await rawRequest(s.base, 'GET', '/healthz'), 200);
   assert.deepEqual(errors, []);
 });
+
+test('a full disk gives a clear 507 and the server keeps serving (MBK-003)', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const first = await makeNote(s.api);
+  assert.equal(first.res.status, 201);
+  const errors = [];
+  const orig = console.error;
+  console.error = (...a) => errors.push(a);
+  t.after(() => (console.error = orig));
+
+  // Shrink the database so the next insert cannot fit, like a full disk.
+  const pages = s.app.db.prepare('PRAGMA page_count').get().page_count;
+  s.app.db.exec(`PRAGMA max_page_count = ${pages}`);
+  const big = await seal('X'.repeat(20_000), 'pw', FAST);
+  const res = await s.api('/api/notes', { method: 'POST', body: { envelope: big.envelope, proofHash: big.proofHash, manageHash: MH, ttl: '1h' } });
+  assert.equal(res.status, 507);
+  assert.match((await res.json()).error, /out of space/);
+  assert.equal(errors.every((e) => e.length === 1 && !String(e[0]).includes('\n    at ')), true, 'no stack traces');
+
+  // Reads and burns still work.
+  assert.equal((await s.api(`/api/notes/${first.body.id}`)).status, 200);
+  const { proof } = await open(first.sealed.envelope, first.sealed.linkKey, 'pw');
+  assert.equal((await s.api(`/api/notes/${first.body.id}/burn`, { method: 'POST', body: { proof } })).status, 204);
+});
+
+test('the sweep never throws, even when the database is broken (MBK-003)', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const orig = console.error;
+  console.error = () => {};
+  t.after(() => (console.error = orig));
+  s.app.db.exec('DROP TABLE notes');
+  assert.doesNotThrow(() => s.app.purge());
+  assert.equal((await s.api('/healthz')).status, 200);
+});

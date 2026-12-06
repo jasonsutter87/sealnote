@@ -54,6 +54,15 @@ function report(err, when = Date.now()) {
   console.error(`[sealnote] ${kind}`);
 }
 
+// A full disk or a failing database should say so plainly, not "server error".
+// SQLITE_FULL = 13, SQLITE_IOERR = 10 (the low byte of errcode is the primary code).
+function storageProblem(err) {
+  if (err?.code !== 'ERR_SQLITE_ERROR') return null;
+  const primary = (err.errcode ?? 0) & 0xff;
+  if (primary === 13 || primary === 10) return { status: 507, message: 'this server is out of space right now, try again later' };
+  return { status: 503, message: 'the note store is unavailable right now, try again shortly' };
+}
+
 class Limiter {
   constructor(max, windowMs) {
     this.max = max;
@@ -135,14 +144,27 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
 
   // Erase for real: drop the rows, then fold the WAL (which still holds old
   // page copies) back into the main file and truncate it to zero bytes.
-  const scrub = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  // Best effort: the rows are already gone, so a failed checkpoint is logged, not fatal.
+  const scrub = () => {
+    try {
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch (err) {
+      report(err);
+    }
+  };
   const erase = (id) => {
     q.del.run(id);
     scrub();
   };
 
+  // Runs from a timer and at startup, so it must never throw: a full disk
+  // would otherwise crash the process, and again on every restart.
   const purge = () => {
-    if (q.purge.run(now()).changes > 0) scrub();
+    try {
+      if (q.purge.run(now()).changes > 0) scrub();
+    } catch (err) {
+      report(err);
+    }
     createLimit.sweep(); readLimit.sweep(); authLimit.sweep();
   };
   const timer = setInterval(purge, Number(process.env.SEALNOTE_SWEEP_MS) || 60_000);
@@ -272,7 +294,12 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
-      if (!res.headersSent) send(res, err.status || 500, { error: err.status ? err.message : 'server error' });
+      const problem = err.status ? null : storageProblem(err);
+      if (!res.headersSent) {
+        if (err.status) send(res, err.status, { error: err.message });
+        else if (problem) send(res, problem.status, { error: problem.message });
+        else send(res, 500, { error: 'server error' });
+      }
       if (!err.status) report(err);
     });
   });
@@ -281,6 +308,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     db.close();
   });
   server.purge = purge;
+  server.db = db; // for tests
   purge(); // clear anything that expired while the server was down
   return server;
 }
