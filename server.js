@@ -7,7 +7,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
-import { isIP } from 'node:net';
+import { isIP, BlockList } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { MIN_ITERATIONS, MAX_ITERATIONS } from './public/crypto.js';
 
@@ -76,6 +76,29 @@ export function parseTrustProxy(value) {
 }
 
 const peerName = (addr) => String(addr || '').replace(/^::ffff:/i, '').toLowerCase();
+
+// TRUSTED_PEERS entries: an address (1.2.3.4, ::1) or a range (172.18.0.0/16).
+// A typo stops the server at startup rather than silently trusting nobody.
+export function peerMatcher(entries) {
+  const list = new BlockList();
+  for (const raw of entries) {
+    const [addr, bitsText, extra] = String(raw).trim().split('/');
+    const family = isIP(peerName(addr));
+    const bits = bitsText === undefined ? undefined : Number(bitsText);
+    const max = family === 4 ? 32 : 128;
+    if (!family || extra !== undefined || (bits !== undefined && !(Number.isInteger(bits) && bits >= 0 && bits <= max))) {
+      throw new Error(`TRUSTED_PEERS entry "${raw}" is not an address or a range like 172.18.0.0/16`);
+    }
+    const a = peerName(addr);
+    if (bits === undefined) list.addAddress(a, family === 4 ? 'ipv4' : 'ipv6');
+    else list.addSubnet(a, bits, family === 4 ? 'ipv4' : 'ipv6');
+  }
+  return (peer) => {
+    const a = peerName(peer);
+    const family = isIP(a);
+    return family !== 0 && list.check(a, family === 4 ? 'ipv4' : 'ipv6');
+  };
+}
 
 // Clean up an address a proxy reported: drop brackets, a :port and a zone id.
 // Returns '' when it isn't an IP address at all.
@@ -174,7 +197,7 @@ function validEnvelope(e) {
 }
 
 export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustProxy = false, trustedPeers = null, maxStorageBytes = 256 * 1024 * 1024, limits = {} } = {}) {
-  const peers = trustedPeers ? new Set(trustedPeers.map(peerName)) : null;
+  const peers = trustedPeers ? peerMatcher(trustedPeers) : null;
   const db = new DatabaseSync(dbPath);
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -263,7 +286,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   // comes from one of those addresses, so a stray direct visitor can't forge them.
   const clientIp = (req) => {
     let ip = '';
-    const believe = trustProxy && (!peers || peers.has(peerName(req.socket.remoteAddress)));
+    const believe = trustProxy && (!peers || peers(req.socket.remoteAddress));
     if (believe && trustProxy === 'cloudflare') ip = String(req.headers['cf-connecting-ip'] || '').trim();
     else if (believe) ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
     return normalizeIp(ip) || req.socket.remoteAddress || '?';

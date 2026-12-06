@@ -587,3 +587,45 @@ test('hopping between /64s inside one /48 hits the wider create limit (MBK-022)'
   await hit('junk1');
   assert.equal((await hit('junk2')).status, 429);
 });
+
+test('TRUSTED_PEERS accepts addresses and CIDR ranges and refuses typos (MBK-023)', async () => {
+  const { peerMatcher } = await import('../server.js');
+  const m = peerMatcher(['172.18.0.0/16', '10.0.0.5', '::1', 'fd00::/8']);
+  assert.equal(m('172.18.3.4'), true);
+  assert.equal(m('::ffff:172.18.3.4'), true);
+  assert.equal(m('172.19.0.1'), false);
+  assert.equal(m('10.0.0.5'), true);
+  assert.equal(m('10.0.0.6'), false);
+  assert.equal(m('::1'), true);
+  assert.equal(m('fd12::1'), true);
+  assert.equal(m('2001:db8::1'), false);
+  assert.equal(m(undefined), false);
+  for (const bad of ['172.18.0.0/33', 'nonsense', '1.2.3.4/x', '1.2.3.4/8/9', '']) assert.throws(() => peerMatcher([bad]), /TRUSTED_PEERS/, bad);
+  assert.throws(() => createApp({ trustProxy: true, trustedPeers: ['oops'] }), /TRUSTED_PEERS/);
+});
+
+test('a CIDR in TRUSTED_PEERS works on a real connection (MBK-023)', async (t) => {
+  const s = await boot({ trustProxy: 'cloudflare', trustedPeers: ['127.0.0.0/8'], limits: { create: 1 } });
+  t.after(s.close);
+  const sealed = await seal('x', 'pw', FAST);
+  const post = (cf) => fetch(s.base + '/api/notes', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': cf }, body: JSON.stringify({ envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' }) });
+  assert.equal((await post('203.0.113.1')).status, 201);
+  assert.equal((await post('203.0.113.2')).status, 201);
+});
+
+test('a bad TRUSTED_PEERS stops the server at startup (MBK-023)', async () => {
+  const { spawn } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const child = spawn(process.execPath, ['--no-warnings', 'server.js'], {
+    env: { ...process.env, TRUST_PROXY: '1', TRUSTED_PEERS: '172.18.0.0/99', PORT: '0', SEALNOTE_DATA: mkdtempSync(tmpdir() + '/sealnote-') },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let err = '';
+  child.stderr.on('data', (d) => (err += d));
+  const timer = setTimeout(() => child.kill(), 5000);
+  const code = await new Promise((r) => child.on('exit', r));
+  clearTimeout(timer);
+  assert.equal(code, 1);
+  assert.match(err, /TRUSTED_PEERS entry/);
+});
