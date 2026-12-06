@@ -723,3 +723,23 @@ test('TRUSTED_PEERS without TRUST_PROXY warns at startup (MBK-023)', async () =>
   child.kill();
   assert.match(err, /TRUSTED_PEERS is set but TRUST_PROXY is not/);
 });
+
+test('TRUSTED_PEERS masks are strict decimal numbers, and /0 is refused (MBK-028, MBK-029)', async () => {
+  const { peerMatcher } = await import('../server.js');
+  for (const bad of ['10.0.0.1/', '10.0.0.1/0', '::1/0', '10.0.0.1/0x10', '10.0.0.1/1e1', '10.0.0.1/-0', '10.0.0.1/+8', '10.0.0.1/ 8', '10.0.0.1/08x', '10.0.0.1/1000', '10.0.0.1/33', '::1/129']) {
+    assert.throws(() => peerMatcher([bad]), /TRUSTED_PEERS entry/, JSON.stringify(bad));
+  }
+  assert.equal(peerMatcher(['10.0.0.1/32'])('8.8.8.8'), false);
+  assert.equal(peerMatcher(['10.0.0.0/8'])('10.9.9.9'), true);
+  assert.equal(peerMatcher(['fd00::/8'])('fd00::1'), true);
+});
+
+test('dot segments and encoded slashes in the path get a 400 (MBK-030)', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  for (const target of ['/./healthz', '/%2e%2e/healthz', '/%2E/healthz', '/n/%2e%2e/healthz', '/a/../healthz', '/api%2fnotes', '/.%2e/healthz']) {
+    assert.equal(await rawRequest(s.base, 'GET', target), 400, target);
+  }
+  assert.equal(await rawRequest(s.base, 'GET', '/healthz?x=/../'), 200);
+  assert.equal(await rawRequest(s.base, 'GET', '/n/AAAAAAAAAAAAAAAAAAAAAA'), 200);
+});

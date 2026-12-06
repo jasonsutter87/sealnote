@@ -85,10 +85,13 @@ export function peerMatcher(entries) {
   for (const raw of entries) {
     const [addr, bitsText, extra] = String(raw).trim().split('/');
     const family = isIP(peerName(addr));
-    const bits = bitsText === undefined ? undefined : Number(bitsText);
+    // The mask must be plain decimal digits. Number() would read "" as 0 (trust
+    // everyone), "0x10" as 16 and "-0" as something Node aborts on.
+    const maskOk = bitsText === undefined || /^\d{1,3}$/.test(bitsText);
+    const bits = bitsText === undefined || !maskOk ? undefined : Number(bitsText);
     const max = family === 4 ? 32 : 128;
-    if (!family || extra !== undefined || (bits !== undefined && !(Number.isInteger(bits) && bits >= 0 && bits <= max))) {
-      throw new Error(`TRUSTED_PEERS entry "${raw}" is not an address or a range like 172.18.0.0/16`);
+    if (!family || extra !== undefined || !maskOk || (bits !== undefined && !(bits >= 1 && bits <= max))) {
+      throw new Error(`TRUSTED_PEERS entry "${raw}" is not an address or a range like 172.18.0.0/16 (a /0 range would trust the whole internet and is refused)`);
     }
     const a = peerName(addr);
     if (bits === undefined) list.addAddress(a, family === 4 ? 'ipv4' : 'ipv6');
@@ -367,6 +370,12 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     // Only plain absolute paths. "//host/x" and "/\\host/x" would otherwise parse as a host.
     const target = String(req.url || '');
     if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\')) return send(res, 400, { error: 'bad request' });
+    // Dot segments ("/./x", "/%2e%2e/x") and encoded slashes would be tidied away by
+    // the URL parser and alias other routes, so refuse them as they are written.
+    const rawPath = target.split('?')[0].split('#')[0];
+    if (/%2f/i.test(rawPath) || rawPath.split('/').some((seg) => ['.', '..'].includes(seg.replace(/%2e/gi, '.')))) {
+      return send(res, 400, { error: 'bad request' });
+    }
     let p;
     try {
       p = new URL(target, 'http://x').pathname;
