@@ -1,0 +1,219 @@
+// sealnote server. Zero dependencies: node:http + node:sqlite.
+// It stores sealed envelopes (ciphertext, salt, iv) and a hash of the burn
+// proof. It never receives the password or the link key.
+
+import http from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(ROOT, 'public');
+
+export const TTLS = { '1h': 3600, '1d': 86400, '7d': 604800 };
+const MAX_BODY = 256 * 1024; // bytes of JSON
+const MAX_CT = 200 * 1024; // chars of base64url ciphertext (~150 KB of note)
+const B64U = /^[A-Za-z0-9_-]+$/;
+const ID_RE = /^[A-Za-z0-9_-]{22}$/;
+
+const STATIC = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/app.css': ['app.css', 'text/css; charset=utf-8'],
+  '/crypto.js': ['crypto.js', 'text/javascript; charset=utf-8'],
+  '/create.js': ['create.js', 'text/javascript; charset=utf-8'],
+  '/open.js': ['open.js', 'text/javascript; charset=utf-8'],
+  '/ui.js': ['ui.js', 'text/javascript; charset=utf-8'],
+  '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+};
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; " +
+    "form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Cache-Control': 'no-store',
+};
+
+class Limiter {
+  constructor(max, windowMs) {
+    this.max = max;
+    this.windowMs = windowMs;
+    this.hits = new Map();
+  }
+  take(key, now = Date.now()) {
+    const h = this.hits.get(key);
+    if (!h || now - h.start > this.windowMs) {
+      this.hits.set(key, { start: now, n: 1 });
+      return true;
+    }
+    h.n += 1;
+    return h.n <= this.max;
+  }
+  sweep(now = Date.now()) {
+    for (const [k, h] of this.hits) if (now - h.start > this.windowMs) this.hits.delete(k);
+  }
+}
+
+function sha256(str) {
+  return createHash('sha256').update(str).digest();
+}
+
+function validEnvelope(e) {
+  return (
+    e && typeof e === 'object' &&
+    e.v === 1 && e.kdf === 'pbkdf2-sha256' &&
+    Number.isInteger(e.iter) && e.iter >= 100_000 && e.iter <= 10_000_000 &&
+    typeof e.salt === 'string' && B64U.test(e.salt) && e.salt.length === 22 &&
+    typeof e.iv === 'string' && B64U.test(e.iv) && e.iv.length === 16 &&
+    typeof e.ct === 'string' && B64U.test(e.ct) && e.ct.length >= 22 && e.ct.length <= MAX_CT
+  );
+}
+
+export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustProxy = false, limits = {} } = {}) {
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS notes (
+      id          TEXT PRIMARY KEY,
+      envelope    TEXT NOT NULL,
+      proof_hash  TEXT NOT NULL,
+      burn        INTEGER NOT NULL,
+      created_at  INTEGER NOT NULL,
+      expires_at  INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS notes_expires ON notes (expires_at);
+  `);
+  const q = {
+    insert: db.prepare('INSERT INTO notes (id, envelope, proof_hash, burn, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'),
+    get: db.prepare('SELECT * FROM notes WHERE id = ? AND expires_at > ?'),
+    del: db.prepare('DELETE FROM notes WHERE id = ?'),
+    purge: db.prepare('DELETE FROM notes WHERE expires_at <= ?'),
+  };
+
+  const createLimit = new Limiter(limits.create ?? 30, 10 * 60_000);
+  const readLimit = new Limiter(limits.read ?? 120, 60_000);
+  const burnLimit = new Limiter(limits.burn ?? 30, 10 * 60_000);
+
+  const purge = () => {
+    q.purge.run(now());
+    createLimit.sweep(); readLimit.sweep(); burnLimit.sweep();
+  };
+  const timer = setInterval(purge, 60_000);
+  timer.unref();
+
+  const clientIp = (req) =>
+    (trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
+
+  function send(res, status, body, type = 'application/json; charset=utf-8') {
+    const payload = body === undefined ? '' : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+    res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': type });
+    res.end(payload);
+  }
+
+  async function readJson(req) {
+    if (!String(req.headers['content-type'] || '').startsWith('application/json')) throw Object.assign(new Error('expected JSON'), { status: 415 });
+    const chunks = [];
+    let size = 0;
+    for await (const c of req) {
+      size += c.length;
+      if (size > MAX_BODY) throw Object.assign(new Error('note too large'), { status: 413 });
+      chunks.push(c);
+    }
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      throw Object.assign(new Error('bad JSON'), { status: 400 });
+    }
+  }
+
+  async function serveFile(res, file, type) {
+    try {
+      send(res, 200, await readFile(path.join(PUBLIC, file)), type);
+    } catch {
+      send(res, 404, { error: 'not found' });
+    }
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://x');
+    const p = url.pathname;
+    const ip = clientIp(req);
+
+    if (req.method === 'GET' && STATIC[p]) return serveFile(res, ...STATIC[p]);
+    if (req.method === 'GET' && /^\/n\/[A-Za-z0-9_-]{22}$/.test(p)) return serveFile(res, 'note.html', 'text/html; charset=utf-8');
+    if (req.method === 'GET' && p === '/healthz') return send(res, 200, { ok: true });
+
+    if (req.method === 'POST' && p === '/api/notes') {
+      if (!createLimit.take(ip)) return send(res, 429, { error: 'too many notes, try again later' });
+      const body = await readJson(req);
+      const ttl = TTLS[body.ttl];
+      if (!ttl) return send(res, 400, { error: 'ttl must be one of ' + Object.keys(TTLS).join(', ') });
+      if (!validEnvelope(body.envelope)) return send(res, 400, { error: 'invalid envelope' });
+      if (typeof body.proofHash !== 'string' || !B64U.test(body.proofHash) || body.proofHash.length !== 43)
+        return send(res, 400, { error: 'invalid proofHash' });
+      const id = randomBytes(16).toString('base64url');
+      const t = now();
+      const { v, kdf, iter, salt, iv, ct } = body.envelope;
+      q.insert.run(id, JSON.stringify({ v, kdf, iter, salt, iv, ct }), body.proofHash, body.burn === false ? 0 : 1, t, t + ttl * 1000);
+      return send(res, 201, { id, expiresAt: t + ttl * 1000 });
+    }
+
+    const m = p.match(/^\/api\/notes\/([^/]+)(\/burn)?$/);
+    if (m) {
+      const [, id, burnPath] = m;
+      if (!ID_RE.test(id)) return send(res, 404, { error: 'note not found' });
+
+      if (req.method === 'GET' && !burnPath) {
+        if (!readLimit.take(ip)) return send(res, 429, { error: 'slow down' });
+        const row = q.get.get(id, now());
+        if (!row) return send(res, 404, { error: 'note not found' });
+        return send(res, 200, { envelope: JSON.parse(row.envelope), burn: !!row.burn, expiresAt: row.expires_at });
+      }
+
+      if (req.method === 'POST' && burnPath) {
+        if (!burnLimit.take(ip)) return send(res, 429, { error: 'slow down' });
+        const body = await readJson(req);
+        if (typeof body.proof !== 'string' || !B64U.test(body.proof) || body.proof.length !== 43)
+          return send(res, 403, { error: 'proof rejected' });
+        const row = q.get.get(id, now());
+        if (!row) return send(res, 404, { error: 'note not found' });
+        const given = sha256(Buffer.from(body.proof, 'base64url'));
+        const stored = Buffer.from(row.proof_hash, 'base64url');
+        if (stored.length !== given.length || !timingSafeEqual(given, stored)) return send(res, 403, { error: 'proof rejected' });
+        q.del.run(id);
+        return send(res, 204);
+      }
+      return send(res, 405, { error: 'method not allowed' });
+    }
+
+    return send(res, 404, { error: 'not found' });
+  }
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((err) => {
+      if (!res.headersSent) send(res, err.status || 500, { error: err.status ? err.message : 'server error' });
+      if (!err.status) console.error(err);
+    });
+  });
+  server.on('close', () => {
+    clearInterval(timer);
+    db.close();
+  });
+  server.purge = purge;
+  return server;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const dataDir = process.env.SEALNOTE_DATA || path.join(ROOT, 'data');
+  await mkdir(dataDir, { recursive: true });
+  const port = Number(process.env.PORT || 8787);
+  const host = process.env.HOST || '127.0.0.1';
+  const app = createApp({ dbPath: path.join(dataDir, 'sealnote.db'), trustProxy: process.env.TRUST_PROXY === '1' });
+  app.listen(port, host, () => console.log(`sealnote on http://${host}:${port}`));
+}

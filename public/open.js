@@ -1,0 +1,79 @@
+import { open } from './crypto.js';
+import { $, show, setError, wireCopyButtons, when } from './ui.js';
+
+const id = location.pathname.split('/').pop();
+const linkKey = location.hash.slice(1);
+let note = null;
+
+async function load() {
+  try {
+    const res = await fetch(`/api/notes/${encodeURIComponent(id)}`);
+    show('loading', false);
+    if (res.status === 404) return show('gone');
+    if (!res.ok) throw new Error(`server said ${res.status}`);
+    note = await res.json();
+  } catch (err) {
+    show('loading', false);
+    show('sealed');
+    $('cipher').textContent = '';
+    show('unlock', false);
+    $('expires').textContent = `Couldn't load the note: ${err.message}`;
+    return;
+  }
+  $('cipher').textContent = note.envelope.ct;
+  $('expires').textContent = `Expires ${when(note.expiresAt)}.`;
+  show('burn-hint', note.burn);
+  if (!linkKey) {
+    show('no-key');
+    show('unlock', false);
+  }
+  show('sealed');
+  if (linkKey) $('password').focus();
+}
+
+async function unlock() {
+  setError('open-error');
+  const pw = $('password').value;
+  if (!pw) return setError('open-error', 'Type the password the sender gave you.');
+  const btn = $('open');
+  btn.disabled = true;
+  btn.textContent = 'Opening…';
+  try {
+    const { plaintext, proof } = await open(note.envelope, linkKey, pw);
+    $('plain').textContent = plaintext;
+    $('password').value = '';
+    // Take the key out of the address bar and history.
+    history.replaceState(null, '', location.pathname);
+    show('sealed', false);
+    show('opened');
+    if (note.burn) {
+      const res = await fetch(`/api/notes/${encodeURIComponent(id)}/burn`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ proof }),
+      });
+      show('burned', res.ok);
+    }
+  } catch (err) {
+    setError('open-error', err.message === 'wrong password' ? "That password didn't work. Check it and try again." : err.message);
+    $('password').select();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Open';
+  }
+}
+
+$('open').addEventListener('click', unlock);
+$('password').addEventListener('keydown', (e) => e.key === 'Enter' && unlock());
+
+$('download').addEventListener('click', () => {
+  const blob = new Blob([$('plain').textContent], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '.env';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+wireCopyButtons();
+load();

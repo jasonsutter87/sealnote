@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>sealnote: a sealed note</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="brand">
+      <span class="seal" aria-hidden="true"></span>
+      <div>
+        <h1>sealnote</h1>
+        <p class="tag">Someone sent you a sealed note.</p>
+      </div>
+    </header>
+
+    <section id="loading" class="card"><p>Fetching the note…</p></section>
+
+    <section id="gone" class="card" hidden>
+      <h2>This note is gone</h2>
+      <p>It was already opened, or it expired. Ask the sender to seal it again.</p>
+    </section>
+
+    <section id="sealed" class="card" hidden>
+      <h2>Sealed note</h2>
+      <p class="hint">This is all the server has. Without the password it stays scrambled.</p>
+      <pre id="cipher" class="cipher" aria-label="Encrypted text"></pre>
+      <p class="warn" id="no-key" hidden>This link is missing its key (the part after #). Ask the sender for the full link.</p>
+      <div id="unlock">
+        <label for="password">Password</label>
+        <div class="row">
+          <input id="password" type="password" autocomplete="off" spellcheck="false">
+          <button type="button" id="open" class="primary">Open</button>
+        </div>
+        <p class="hint" id="burn-hint" hidden>Opening destroys this note on the server. Copy it before you close the tab.</p>
+        <p class="error" id="open-error" role="alert" hidden></p>
+      </div>
+      <p class="hint" id="expires"></p>
+    </section>
+
+    <section id="opened" class="card" hidden>
+      <h2>Opened</h2>
+      <p class="warn" id="burned" hidden>This note is now deleted from the server. This tab holds the only copy.</p>
+      <pre id="plain" class="plain" tabindex="0" aria-label="Decrypted note"></pre>
+      <div class="row">
+        <button type="button" class="primary" data-copy="plain">Copy</button>
+        <button type="button" id="download" class="ghost">Download as .env</button>
+      </div>
+    </section>
+
+    <footer class="foot">Decrypted in this browser. The server never sees the password or the link key.</footer>
+  </main>
+  <script type="module" src="/open.js"></script>
+</body>
+</html>

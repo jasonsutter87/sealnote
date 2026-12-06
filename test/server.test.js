@@ -1,0 +1,129 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../server.js';
+import { seal, open } from '../public/crypto.js';
+
+const FAST = { iterations: 100_000 };
+
+async function boot(opts = {}) {
+  let clock = 1_700_000_000_000;
+  const app = createApp({ now: () => clock, ...opts });
+  await new Promise((r) => app.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const api = (p, init = {}) =>
+    fetch(base + p, {
+      ...init,
+      headers: init.body ? { 'content-type': 'application/json' } : {},
+      body: init.body && JSON.stringify(init.body),
+    });
+  return { app, base, api, tick: (ms) => (clock += ms), close: () => new Promise((r) => app.close(r)) };
+}
+
+async function makeNote(api, extra = {}) {
+  const sealed = await seal('API_KEY=secret', 'pw', FAST);
+  const res = await api('/api/notes', { method: 'POST', body: { envelope: sealed.envelope, proofHash: sealed.proofHash, ttl: '1d', ...extra } });
+  return { res, sealed, body: res.status === 201 ? await res.json() : await res.json().catch(() => null) };
+}
+
+test('create, fetch ciphertext, decrypt, burn', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { res, sealed, body } = await makeNote(s.api);
+  assert.equal(res.status, 201);
+  assert.match(body.id, /^[A-Za-z0-9_-]{22}$/);
+
+  const got = await (await s.api(`/api/notes/${body.id}`)).json();
+  assert.deepEqual(got.envelope, sealed.envelope);
+  assert.equal(got.burn, true);
+  assert.ok(!JSON.stringify(got).includes('secret'));
+
+  const { plaintext, proof } = await open(got.envelope, sealed.linkKey, 'pw');
+  assert.equal(plaintext, 'API_KEY=secret');
+
+  assert.equal((await s.api(`/api/notes/${body.id}/burn`, { method: 'POST', body: { proof } })).status, 204);
+  assert.equal((await s.api(`/api/notes/${body.id}`)).status, 404);
+});
+
+test('a fake proof cannot burn the note (user C cannot destroy it)', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { body } = await makeNote(s.api);
+  const fake = Buffer.alloc(32, 7).toString('base64url');
+  assert.equal((await s.api(`/api/notes/${body.id}/burn`, { method: 'POST', body: { proof: fake } })).status, 403);
+  assert.equal((await s.api(`/api/notes/${body.id}/burn`, { method: 'POST', body: { proof: 'x' } })).status, 403);
+  assert.equal((await s.api(`/api/notes/${body.id}`)).status, 200);
+});
+
+test('notes expire', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { sealed } = await makeNote(s.api);
+  const r = await s.api('/api/notes', { method: 'POST', body: { envelope: sealed.envelope, proofHash: sealed.proofHash, ttl: '1h' } });
+  const { id } = await r.json();
+  assert.equal((await s.api(`/api/notes/${id}`)).status, 200);
+  s.tick(3600_000 + 1);
+  assert.equal((await s.api(`/api/notes/${id}`)).status, 404);
+  s.app.purge();
+  assert.equal((await s.api(`/api/notes/${id}`)).status, 404);
+});
+
+test('burn:false is kept on the note', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { body } = await makeNote(s.api, { burn: false });
+  assert.equal((await (await s.api(`/api/notes/${body.id}`)).json()).burn, false);
+});
+
+test('rejects bad input', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { sealed } = await makeNote(s.api);
+  const post = (body) => s.api('/api/notes', { method: 'POST', body });
+  assert.equal((await post({ envelope: sealed.envelope, proofHash: sealed.proofHash, ttl: '99y' })).status, 400);
+  assert.equal((await post({ envelope: { ...sealed.envelope, iter: 5 }, proofHash: sealed.proofHash, ttl: '1h' })).status, 400);
+  assert.equal((await post({ envelope: { ...sealed.envelope, ct: '<script>' }, proofHash: sealed.proofHash, ttl: '1h' })).status, 400);
+  assert.equal((await post({ envelope: sealed.envelope, proofHash: 'nope', ttl: '1h' })).status, 400);
+  const huge = { ...sealed.envelope, ct: 'A'.repeat(300 * 1024) };
+  assert.equal((await post({ envelope: huge, proofHash: sealed.proofHash, ttl: '1h' })).status, 413);
+  const notJson = await fetch(s.base + '/api/notes', { method: 'POST', body: 'x', headers: { 'content-type': 'text/plain' } });
+  assert.equal(notJson.status, 415);
+  assert.equal((await s.api('/api/notes/../../etc')).status, 404);
+  assert.equal((await s.api('/api/notes/short')).status, 404);
+});
+
+test('extra envelope fields are not stored', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { sealed } = await makeNote(s.api);
+  const r = await s.api('/api/notes', {
+    method: 'POST',
+    body: { envelope: { ...sealed.envelope, evil: '<img onerror=x>' }, proofHash: sealed.proofHash, ttl: '1h' },
+  });
+  const { id } = await r.json();
+  const got = await (await s.api(`/api/notes/${id}`)).json();
+  assert.equal(got.envelope.evil, undefined);
+});
+
+test('create is rate limited', async (t) => {
+  const s = await boot({ limits: { create: 2 } });
+  t.after(s.close);
+  assert.equal((await makeNote(s.api)).res.status, 201);
+  assert.equal((await makeNote(s.api)).res.status, 201);
+  assert.equal((await makeNote(s.api)).res.status, 429);
+});
+
+test('pages and security headers', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const home = await fetch(s.base + '/');
+  assert.equal(home.status, 200);
+  assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.match(home.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal(home.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(home.headers.get('cache-control'), 'no-store');
+  const note = await fetch(s.base + '/n/AAAAAAAAAAAAAAAAAAAAAA');
+  assert.equal(note.status, 200);
+  assert.match(note.headers.get('content-type'), /text\/html/);
+  assert.equal((await fetch(s.base + '/n/../server.js')).status, 404);
+  assert.equal((await fetch(s.base + '/server.js')).status, 404);
+});

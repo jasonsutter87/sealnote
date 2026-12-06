@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>sealnote: send a secret</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="brand">
+      <span class="seal" aria-hidden="true"></span>
+      <div>
+        <h1>sealnote</h1>
+        <p class="tag">Send a secret without Slack. Sealed in your browser, so the server only holds scrambled text.</p>
+      </div>
+    </header>
+
+    <section id="compose" class="card">
+      <label for="note">Your secret</label>
+      <textarea id="note" rows="10" spellcheck="false" autocomplete="off"
+        placeholder="Paste a .env file, an API key, a password…"></textarea>
+      <p class="hint"><span id="count">0</span> characters · stays in this tab until you seal it</p>
+
+      <label for="password">Password the reader will type</label>
+      <div class="row">
+        <input id="password" type="password" autocomplete="new-password" spellcheck="false">
+        <button type="button" id="toggle-pw" class="ghost" aria-pressed="false">Show</button>
+        <button type="button" id="gen-pw" class="ghost">Make one</button>
+      </div>
+      <p class="hint" id="pw-hint">Send this password a different way than the link: a text message or a call.</p>
+
+      <div class="options">
+        <label class="inline">Expires after
+          <select id="ttl">
+            <option value="1h">1 hour</option>
+            <option value="1d" selected>1 day</option>
+            <option value="7d">7 days</option>
+          </select>
+        </label>
+        <label class="inline check"><input type="checkbox" id="burn" checked> Destroy after it's opened once</label>
+      </div>
+
+      <button type="button" id="seal" class="primary">Seal it</button>
+      <p class="error" id="compose-error" role="alert" hidden></p>
+    </section>
+
+    <section id="done" class="card" hidden>
+      <h2>Sealed. Now send two things, two ways.</h2>
+      <ol class="steps">
+        <li>
+          <span class="step-label">1. The link (email it, or paste it in Slack)</span>
+          <div class="row"><input id="link" readonly><button type="button" class="ghost" data-copy="link">Copy link</button></div>
+        </li>
+        <li>
+          <span class="step-label">2. The password (text it, or say it on a call)</span>
+          <div class="row"><input id="pw-out" type="password" readonly><button type="button" class="ghost" data-copy="pw-out">Copy password</button></div>
+        </li>
+      </ol>
+      <p class="hint" id="done-meta"></p>
+      <p class="hint">Anyone who has only the link sees scrambled text. Anyone who has only the password has nothing to type it into.</p>
+      <button type="button" id="again" class="ghost">Seal another</button>
+    </section>
+
+    <footer class="foot">Encrypted with AES-256-GCM in your browser. The key is split between the link (the part after #, which browsers never send to the server) and the password.</footer>
+  </main>
+  <script type="module" src="/create.js"></script>
+</body>
+</html>
