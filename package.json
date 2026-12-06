@@ -1,0 +1,13 @@
+{
+  "name": "sealnote",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Password-sealed notes: encrypted in the browser, the server only ever holds ciphertext.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "test": "node --no-warnings --test test/*.test.js"
+  },
+  "license": "MIT"
+}
