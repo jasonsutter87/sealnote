@@ -236,6 +236,20 @@ for (const how of ['expiry', 'burn', 'delete']) {
   });
 }
 
+test('after an edit, the old ciphertext is erased from the database files too (MBK-006)', async (t) => {
+  const file = await tmpDb();
+  const s = await boot({ dbPath: file });
+  t.after(s.close);
+  const { body, sealed } = await makeNote(s.api, { burn: false });
+  const old = sealed.envelope.ct.slice(0, 40);
+  assert.equal(await bytesOnDisk(file, old), true, 'sanity: stored before the edit');
+  const resealed = await seal('API_KEY=rotated', 'pw', { ...FAST, linkKey: sealed.linkKey });
+  const r = await s.api(`/api/notes/${body.id}/edit`, { method: 'POST', body: { manageKey: MANAGE.manageKey, envelope: resealed.envelope, proofHash: resealed.proofHash } });
+  assert.equal(r.status, 200);
+  assert.equal(await bytesOnDisk(file, resealed.envelope.ct.slice(0, 40)), true, 'new text is stored');
+  assert.equal(await bytesOnDisk(file, old), false);
+});
+
 test('notes that expired while the server was down are erased at startup', async () => {
   const file = await tmpDb();
   const first = await boot({ dbPath: file });

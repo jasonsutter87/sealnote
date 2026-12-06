@@ -261,6 +261,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
         if (!validEnvelope(body.envelope)) return send(res, 400, { error: 'invalid envelope' });
         if (!isKey(body.proofHash)) return send(res, 400, { error: 'invalid proofHash' });
         q.update.run(cleanEnvelope(body.envelope), body.proofHash, id);
+        scrub(); // the old ciphertext is still in the WAL until it is folded in and truncated
         return send(res, 200, { id, expiresAt: row.expires_at });
       }
       return send(res, 405, { error: 'method not allowed' });
