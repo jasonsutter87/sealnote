@@ -1,0 +1,23 @@
+# Put sealnote behind a TLS reverse proxy (Caddy, nginx, Traefik).
+# WebCrypto only works on https:// (or localhost), so plain http on a public host will not seal notes.
+services:
+  sealnote:
+    build: .
+    image: sealnote:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      TRUST_PROXY: "1" # only if a reverse proxy sets X-Forwarded-For
+    volumes:
+      - sealnote-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  sealnote-data:
