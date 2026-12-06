@@ -42,6 +42,19 @@ export function fromB64u(str) {
   return out;
 }
 
+// A link key from the URL. A chat app that tacks punctuation onto the link
+// breaks it in odd ways, so every failure here means the same thing to the reader.
+function parseLinkKey(str) {
+  let key;
+  try {
+    key = fromB64u(str);
+  } catch {
+    throw new Error('link is incomplete');
+  }
+  if (key.length !== 32) throw new Error('link is incomplete');
+  return key;
+}
+
 async function deriveKeys(password, linkKey, salt, iterations) {
   const pwBase = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
   const pwKey = new Uint8Array(
@@ -81,8 +94,7 @@ export async function seal(plaintext, password, { iterations = PBKDF2_ITERATIONS
   if (typeof plaintext !== 'string' || plaintext.length === 0) throw new Error('note is empty');
   if (typeof password !== 'string' || password.length === 0) throw new Error('password is required');
   // Editing reseals under the same link key so the reader's link keeps working.
-  const linkKey = reuse ? fromB64u(reuse) : rand(32);
-  if (linkKey.length !== 32) throw new Error('link is incomplete');
+  const linkKey = reuse ? parseLinkKey(reuse) : rand(32);
   const salt = rand(16);
   const iv = rand(12);
   const { encKey, proof } = await deriveKeys(password, linkKey, salt, iterations);
@@ -114,8 +126,7 @@ export async function open(envelope, linkKeyB64u, password) {
   if (!envelope || envelope.v !== VERSION || envelope.kdf !== 'pbkdf2-sha256') throw new Error('unsupported note format');
   const iter = envelope.iter;
   if (!Number.isInteger(iter) || iter < MIN_ITERATIONS || iter > MAX_ITERATIONS) throw new Error('unsupported note format');
-  const linkKey = fromB64u(linkKeyB64u);
-  if (linkKey.length !== 32) throw new Error('link is incomplete');
+  const linkKey = parseLinkKey(linkKeyB64u);
   const salt = fromB64u(envelope.salt);
   const iv = fromB64u(envelope.iv);
   const ct = fromB64u(envelope.ct);

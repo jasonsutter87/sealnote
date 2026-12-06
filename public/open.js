@@ -67,7 +67,14 @@ async function unlock() {
     if (note.burn) await removeFromServer();
     else show('delete-now');
   } catch (err) {
-    setError('open-error', err.message === 'wrong password' ? "That password didn't work. Check it and try again." : err.message);
+    setError(
+      'open-error',
+      err.message === 'wrong password'
+        ? "That password didn't work. Check it and try again."
+        : err.message === 'link is incomplete'
+          ? "This link looks cut off or has extra characters on the end. Ask the sender to send the full link again."
+          : err.message,
+    );
     $('password').select();
   } finally {
     btn.disabled = false;

@@ -279,3 +279,22 @@ test('the manage page removes its keys from the address bar but keeps working (M
   await m.reload();
   await expect(m.locator('#bad-link')).toBeVisible();
 });
+
+test('a link with stray characters on the end gets a friendly message (MBK-018)', async ({ page, browser }) => {
+  const { link, password } = await sealNote(page);
+  const b = await browser.newPage();
+  await b.goto(link + '.');
+  await b.fill('#password', password);
+  await b.click('#open');
+  await expect(b.locator('#open-error')).toContainText('cut off');
+  await expect(b.locator('#open-error')).not.toContainText('base64');
+});
+
+test('a note that is too big is refused before sealing, with a clear message (MBK-012)', async ({ page }) => {
+  await page.goto('/');
+  await page.fill('#note', 'A'.repeat(160_000));
+  await page.fill('#password', 'long-enough-pw');
+  await page.click('#seal');
+  await expect(page.locator('#compose-error')).toContainText('too big');
+  await expect(page.locator('#done')).toBeHidden();
+});

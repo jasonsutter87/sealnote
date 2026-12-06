@@ -99,3 +99,11 @@ test('open refuses a hostile iteration count before running the key derivation (
   }
   assert.ok(Date.now() - started < 1000, 'refused without deriving');
 });
+
+test('a mangled link key is reported as an incomplete link (MBK-018)', async () => {
+  const { envelope, linkKey } = await seal('x', 'pw', { iterations: 100_000 });
+  for (const bad of [linkKey + '.', linkKey + ')', linkKey.slice(0, -1), 'not a key!', '']) {
+    await assert.rejects(open(envelope, bad, 'pw'), /link is incomplete/, JSON.stringify(bad));
+    if (bad) await assert.rejects(seal('y', 'pw', { iterations: 100_000, linkKey: bad }), /link is incomplete/);
+  }
+});
