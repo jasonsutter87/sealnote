@@ -1,0 +1,14 @@
+[
+  {
+    "id": 1,
+    "variant": "workbench",
+    "selector": null,
+    "tag": null,
+    "elementText": null,
+    "html": null,
+    "comment": "Go with this direction.",
+    "status": "resolved",
+    "reply": "Ported workbench into the real app (index, note, manage pages): editor with line numbers and key count, sticky actions panel, seal stamp. 12/12 browser tests pass.",
+    "createdAt": "2026-12-06T19:05:48.588Z"
+  }
+]

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><defs><radialGradient id="waxu" gradientUnits="userSpaceOnUse" cx="38" cy="34" r="64"><stop offset="0" stop-color="#e57360"/><stop offset=".55" stop-color="#c2412d"/><stop offset="1" stop-color="#7d2519"/></radialGradient><radialGradient id="waxg" cx="35%" cy="32%" r="70%"><stop offset="0" stop-color="#e57360"/><stop offset=".55" stop-color="#c2412d"/><stop offset="1" stop-color="#7d2519"/></radialGradient>
+<symbol id="signet" viewBox="0 0 100 100"><g fill="url(#waxu)"><circle cx="50" cy="50" r="36"/><circle cx="83.81" cy="59.06" r="7"/><circle cx="74.75" cy="74.75" r="7"/><circle cx="59.06" cy="83.81" r="7"/><circle cx="40.94" cy="83.81" r="7"/><circle cx="25.25" cy="74.75" r="7"/><circle cx="16.19" cy="59.06" r="7"/><circle cx="16.19" cy="40.94" r="7"/><circle cx="25.25" cy="25.25" r="7"/><circle cx="40.94" cy="16.19" r="7"/><circle cx="59.06" cy="16.19" r="7"/><circle cx="74.75" cy="25.25" r="7"/><circle cx="83.81" cy="40.94" r="7"/></g>
+  <circle cx="50" cy="50" r="24" fill="none" stroke="#8e2b1d" stroke-width="3"/>
+  <circle cx="50" cy="50" r="24" fill="none" stroke="#e57360" stroke-width="1" opacity=".5" transform="translate(-1 -1)"/>
+  <g fill="none" stroke="#7d2519" stroke-width="3.4" stroke-linejoin="round" transform="translate(1 1.4)"><path d="M39 36 h14 l9 9 v20 h-23 z" /><path d="M53 36 v9 h9"/></g>
+  <g fill="none" stroke="#f6b4a6" stroke-width="3.4" stroke-linejoin="round"><path d="M39 36 h14 l9 9 v20 h-23 z" /><path d="M53 36 v9 h9"/></g></symbol>
+<symbol id="signet-16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="#c2412d"/><path d="M5 4 h4 l2.2 2.2 v5.8 h-6.2 z" fill="#f6b4a6"/></symbol>
+
+<symbol id="signet-broken" viewBox="0 0 100 100"><g fill="#4a5060" transform="translate(-3 0)"><path d="M15 50 a35 35 0 0 1 35 -35 l-6 22 l10 10 l-8 14 l6 24 a35 35 0 0 1 -37 -35z"/></g>
+  <g fill="#3b404c" transform="translate(4 2)"><path d="M58 15 a35 35 0 0 1 0 70 l-6 -24 l8 -14 l-10 -10 z"/></g></symbol>
+<symbol id="signet-press" viewBox="0 0 100 100"><rect x="6" y="20" width="88" height="62" rx="5" fill="#1d2433" stroke="#323c52"/><path d="M6 25 L50 55 L94 25" fill="none" stroke="#323c52" stroke-width="2"/><g transform="translate(30 38) scale(.4)"><use href="#signet"/></g></symbol>
+
+</defs><use href="#signet-16" width="100%" height="100%"/></svg>

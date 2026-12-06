@@ -27,6 +27,8 @@ const STATIC = {
   '/ui.js': ['ui.js', 'text/javascript; charset=utf-8'],
   '/manage.js': ['manage.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+  '/mark.svg': ['mark.svg', 'image/svg+xml'],
+  '/mark-broken.svg': ['mark-broken.svg', 'image/svg+xml'],
 };
 
 const SECURITY_HEADERS = {

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><defs>
+    <radialGradient id="waxg" cx="35%" cy="32%" r="70%"><stop offset="0" stop-color="#e57360"/><stop offset=".55" stop-color="#c2412d"/><stop offset="1" stop-color="#7d2519"/></radialGradient>
+    <!-- body without face: head + body + flippers -->
+    <g id="pup-body">
+      <ellipse cx="50" cy="74" rx="30" ry="18" fill="#eef1f6"/>
+      <circle cx="50" cy="52" r="25" fill="#eef1f6"/>
+      <ellipse cx="22" cy="80" rx="9" ry="5" transform="rotate(-25 22 80)" fill="#d6dce7"/>
+      <ellipse cx="78" cy="80" rx="9" ry="5" transform="rotate(25 78 80)" fill="#d6dce7"/>
+      <circle cx="44.5" cy="61" r="6" fill="#ffffff"/>
+      <circle cx="55.5" cy="61" r="6" fill="#ffffff"/>
+      <ellipse cx="50" cy="58" rx="3.6" ry="2.6" fill="#1a1f2b"/>
+    </g>
+    <g id="eyes-open">
+      <circle cx="41" cy="49" r="4.6" fill="#1a1f2b"/><circle cx="59" cy="49" r="4.6" fill="#1a1f2b"/>
+      <circle cx="42.6" cy="47.4" r="1.5" fill="#fff"/><circle cx="60.6" cy="47.4" r="1.5" fill="#fff"/>
+    </g>
+    <g id="eyes-closed" fill="none" stroke="#1a1f2b" stroke-width="2.4" stroke-linecap="round">
+      <path d="M36.5 50 q4.5 3.5 9 0"/><path d="M54.5 50 q4.5 3.5 9 0"/>
+    </g>
+    <g id="eyes-happy" fill="none" stroke="#1a1f2b" stroke-width="2.6" stroke-linecap="round">
+      <path d="M36.5 51 q4.5 -5 9 0"/><path d="M54.5 51 q4.5 -5 9 0"/>
+    </g>
+    <g id="eyes-side">
+      <circle cx="41" cy="49" r="4.6" fill="#1a1f2b"/><circle cx="59" cy="49" r="4.6" fill="#1a1f2b"/>
+      <circle cx="39" cy="47.6" r="1.5" fill="#fff"/><circle cx="57" cy="47.6" r="1.5" fill="#fff"/>
+    </g>
+    <!-- the wax seal it balances -->
+    <g id="disc"><circle cx="50" cy="15" r="10.5" fill="url(#waxg)"/><circle cx="50" cy="15" r="6.5" fill="none" stroke="#8e2b1d" stroke-width="1.4"/></g>
+    <symbol id="pup" viewBox="0 0 100 100"><use href="#disc"/><use href="#pup-body"/><use href="#eyes-open"/></symbol>
+    <symbol id="pup-happy" viewBox="0 0 100 100"><use href="#disc"/><use href="#pup-body"/><use href="#eyes-happy"/></symbol>
+    <symbol id="pup-puzzled" viewBox="0 0 100 100"><g transform="rotate(-10 50 60)"><g transform="translate(-7 2) rotate(-18 50 15)"><use href="#disc"/></g><use href="#pup-body"/><use href="#eyes-side"/></g></symbol>
+    <symbol id="pup-asleep" viewBox="0 0 100 100"><g transform="translate(26 70)"><circle r="8" fill="#4a5060"/></g><use href="#pup-body"/><use href="#eyes-closed"/>
+      <path d="M70 26 h8 l-8 9 h8" fill="none" stroke="#95a0b4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <!-- 16px cut: head + eyes + disc only, heavier shapes -->
+    <symbol id="pup-16" viewBox="0 0 16 16"><circle cx="8" cy="3" r="2.6" fill="#c2412d"/><circle cx="8" cy="10.5" r="5.5" fill="#eef1f6"/><circle cx="6" cy="10" r="1.2" fill="#1a1f2b"/><circle cx="10" cy="10" r="1.2" fill="#1a1f2b"/></symbol>
+    <!-- one colour -->
+    
+  </defs><use href="#pup-16" width="100%" height="100%"/></svg>

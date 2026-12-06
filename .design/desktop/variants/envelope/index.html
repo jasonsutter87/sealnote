@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sealnote desktop: envelope</title>
+<style>
+:root {
+  --bg: #0f131b; --card: #171d29; --paper: #1d2433; --well: #0c1017; --line: #2a3345;
+  --ink: #e7eaf0; --muted: #95a0b4; --dim: #8a95aa;
+  --gold: #e8b04a; --wax: #c2412d; --ok: #4fb286;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body { margin: 0; background: radial-gradient(1200px 700px at 30% 40%, #151b27, var(--bg)); color: var(--ink); font: 16px/1.5 var(--sans); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+.frame { min-height: 100vh; padding: 28px 56px 56px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; }
+.screen-name { color: var(--dim); font-size: 13px; margin: 0 0 18px; }
+.top { display: flex; align-items: center; gap: 10px; }
+.top .dot { width: 22px; height: 22px; border-radius: 50%; background: var(--wax); box-shadow: 0 0 0 2px #2a1612; }
+.top b { font-size: 17px; }
+
+.stage { flex: 1; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 400px); gap: 64px; align-items: center; max-width: 1280px; width: 100%; margin: 0 auto; padding-top: 24px; }
+.copy h1, .copy h2 { font-size: 40px; line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 10px; }
+.copy .lede { color: var(--muted); margin: 0 0 28px; max-width: 34em; }
+
+/* the letter */
+.letter { background: var(--paper); border: 1px solid #323c52; border-radius: 6px; padding: 32px 36px 48px; min-height: 420px;
+  box-shadow: 0 30px 60px -20px #000c, 0 2px 0 #ffffff08 inset; position: relative; }
+.letter pre { margin: 0; font: 15px/1.8 var(--mono); white-space: pre-wrap; word-break: break-all; position: relative; z-index: 1; }
+.letter .count { position: absolute; bottom: 14px; right: 18px; color: var(--dim); font-size: 13px; }
+.letter.opened { border-color: #2f5c48; }
+.k { color: #9fc3ff; }
+
+/* the envelope */
+.envelope { position: relative; aspect-ratio: 16 / 10; background: var(--paper); border: 1px solid #323c52; border-radius: 6px;
+  box-shadow: 0 30px 60px -20px #000c; overflow: hidden; }
+.envelope::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 56%; background: #232b3c;
+  clip-path: polygon(0 0, 100% 0, 50% 100%); border-bottom: 1px solid #323c52; }
+.envelope .addr { position: absolute; left: 8%; bottom: 10%; right: 8%; font: 13px/1.6 var(--mono); color: var(--dim); word-break: break-all; max-height: 30%; overflow: hidden; }
+.envelope .waxmark { position: absolute; left: 50%; top: 56%; transform: translate(-50%, -50%); width: 96px; height: 96px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #e57360, var(--wax) 55%, #7d2519); box-shadow: 0 0 0 6px #2a1612, 0 12px 30px #000a;
+  display: grid; place-items: center; color: #ffd9cf; font-weight: 700; font-size: 13px; }
+.envelope.gone { filter: grayscale(1) brightness(.6); }
+.envelope.gone .waxmark { background: #3a3f4a; box-shadow: 0 0 0 6px #22262e; }
+
+/* controls */
+label, .label { display: block; font-weight: 600; font-size: 14px; margin: 18px 0 6px; }
+.row { display: flex; gap: 8px; }
+input[type=text], input[type=password], select { width: 100%; min-width: 0; background: var(--well); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: 14px var(--mono); }
+select { font-family: var(--sans); width: auto; }
+.hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+.opts { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-top: 18px; font-size: 14px; }
+.opts input[type=checkbox] { accent-color: var(--gold); width: 16px; height: 16px; vertical-align: -3px; }
+button { font: 14px var(--sans); border-radius: 8px; padding: 10px 14px; cursor: pointer; border: 1px solid var(--line); background: transparent; color: var(--ink); white-space: nowrap; }
+button.danger { color: #ff8b7a; border-color: #6b2f27; }
+.press { display: flex; align-items: center; gap: 18px; margin-top: 30px; }
+.press button.wax { width: 108px; height: 108px; border-radius: 50%; border: 0; padding: 0; flex: none;
+  background: radial-gradient(circle at 35% 32%, #e57360, var(--wax) 55%, #7d2519); color: #fff3ef; font-weight: 800; font-size: 16px;
+  box-shadow: 0 0 0 6px #2a1612, 0 14px 28px #000a; }
+.press button.wax:hover { filter: brightness(1.08); }
+.press .hint { margin: 0; max-width: 16em; }
+.slip { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--gold); border-radius: 8px; padding: 14px; margin-top: 14px; }
+.slip.pw { border-left-color: #9fc3ff; }
+.slip.keep { border-left-color: var(--dim); border-style: dashed; border-left-style: solid; }
+.slip .label { margin-top: 0; }
+.warn { color: var(--gold); background: #2b2312; border: 1px solid #5a4719; border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+.error { color: #ff8b7a; font-size: 14px; margin: 10px 0 0; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.actions .gold { background: var(--gold); border-color: var(--gold); color: #1a1406; font-weight: 700; }
+.meta { display: flex; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--muted); }
+
+@media (max-width: 900px) {
+  .frame { padding: 20px 16px 40px; }
+  .stage { grid-template-columns: 1fr; gap: 28px; }
+  .copy h1, .copy h2 { font-size: 28px; }
+  .letter { padding: 20px 20px 44px; min-height: 240px; }
+  .stage:has(.envelope) .copy { order: -1; }
+  .envelope .waxmark { width: 64px; height: 64px; }
+  .press button.wax { width: 88px; height: 88px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .envelope .waxmark { animation: stamp .55s cubic-bezier(.2,1.4,.4,1) both; }
+  @keyframes stamp { from { transform: translate(-50%, -50%) scale(1.7); opacity: 0; } to { transform: translate(-50%, -50%); opacity: 1; } }
+}
+</style>
+</head>
+<body>
+<main>
+
+<!-- 1. Compose -->
+<section class="frame" aria-labelledby="e1">
+  <p class="screen-name" id="e1">1. Compose</p>
+  <header class="top"><span class="dot" aria-hidden="true"></span><b>sealnote</b></header>
+  <div class="stage">
+    <div class="letter">
+<pre><span class="k">DATABASE_URL</span>=postgres://portal:7fQx9kLm2@db.acme.internal:5432/portal
+<span class="k">REDIS_URL</span>=redis://:a81bd2@cache.acme.internal:6379
+<span class="k">STRIPE_SECRET_KEY</span>=sk_test_51Hc8pQ2eZvKYlo2C0aBcDeFg
+<span class="k">STRIPE_WEBHOOK_SECRET</span>=whsec_9vT3kq8LmN2pX
+<span class="k">SENDGRID_API_KEY</span>=SG.x7Lq2.Pz9_mKd8Wq
+<span class="k">SESSION_SECRET</span>=c4e1f0b9a27d4c86</pre>
+      <span class="count">312 characters · stays in this tab until you seal it</span>
+    </div>
+    <div class="copy">
+      <h1>Seal a secret</h2>
+      <p class="lede">Your browser locks it before it leaves. The server only ever holds scrambled text.</p>
+      <label for="pw-e1">Password the reader will type</label>
+      <div class="row"><input id="pw-e1" type="text" value="k7m3-qx9p-hw4t-zr2n"><button>Make one</button></div>
+      <p class="hint">Send it a different way than the link: a text message or a call.</p>
+      <div class="opts">
+        <label style="margin:0;font-weight:400">Expires after <select><option>1 hour</option><option selected>1 day</option><option>7 days</option></select></label>
+        <label style="margin:0;font-weight:400"><input type="checkbox" checked aria-label="Destroy after it's opened once"> Destroy after it's opened once</label>
+      </div>
+      <div class="press"><button class="wax">Seal it</button><p class="hint">Press the seal. You'll get a link and a password to send separately.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. Sealed -->
+<section class="frame" aria-labelledby="e2">
+  <p class="screen-name" id="e2">2. Sealed</p>
+  <header class="top"><span class="dot" aria-hidden="true"></span><b>sealnote</b></header>
+  <div class="stage">
+    <div class="envelope"><span class="waxmark">sealed</span><span class="addr">xQ7pK2vN9mLc4R8tYw1ZbE6hJ3fD0sGaUq5oVi_Tn-KyMl8Xr2Wc7Pz4Hb9Ne1Fj6Dg3Ak0Su5Qo8Lt2Ym7Vh4Ri9Cx1Bw6Ze3Gp0Nk5Ma8Js2Fd7Tq4Lv9Hy1Ob6Wu3Ec0Ir5Xn8Pg2Dk7Mz4Ao9Sl1Qf6Vj3Ct0Bh5Ky8Nr2Gw7Ex4Ui9Ps1</span></div>
+    <div class="copy">
+      <h2>Sealed. Send two things, two ways.</h2>
+      <p class="lede">Expires Dec 7, 10:52 AM, or as soon as it's opened.</p>
+      <div class="slip">
+        <span class="label">The link: email it, or paste it in Slack</span>
+        <div class="row"><input type="text" readonly aria-label="Share link" value="https://notes.example.com/n/dcSL4OwXRGGJE9TebTYISg#vgiwi_IAOZx2"><button>Copy link</button></div>
+      </div>
+      <div class="slip pw">
+        <span class="label">The password: text it, or say it on a call</span>
+        <div class="row"><input type="password" readonly aria-label="Password to send" value="k7m3-qx9p-hw4t-zr2n"><button>Copy password</button></div>
+      </div>
+      <div class="slip keep">
+        <span class="label">Keep this one: your manage link</span>
+        <div class="row"><input type="text" readonly aria-label="Manage link" value="https://notes.example.com/m/dcSL4OwXRGGJE9TebTYISg#vgiwi…"><button>Copy</button></div>
+        <p class="hint">Edit or delete it later. Don't send it.</p>
+      </div>
+      <div class="actions"><button>Seal another</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. Reader: sealed -->
+<section class="frame" aria-labelledby="e3">
+  <p class="screen-name" id="e3">3. Reader: a sealed note</p>
+  <header class="top"><span class="dot" aria-hidden="true"></span><b>sealnote</b></header>
+  <div class="stage">
+    <div class="envelope"><span class="waxmark">sealed</span><span class="addr">xQ7pK2vN9mLc4R8tYw1ZbE6hJ3fD0sGaUq5oVi_Tn-KyMl8Xr2Wc7Pz4Hb9Ne1Fj6Dg3Ak0Su5Qo8Lt2Ym7Vh4Ri9Cx1Bw6Ze3Gp0Nk5Ma8Js2Fd7Tq4Lv9Hy1Ob6Wu3Ec0Ir5Xn8Pg2Dk7Mz4Ao9Sl1Qf6Vj3Ct0Bh5Ky8Nr2Gw7Ex4Ui9Ps1</span></div>
+    <div class="copy">
+      <h2>Someone sent you a sealed note</h2>
+      <p class="lede">The writing on the envelope is all the server has. Type the password you were given to open it, right here in your browser.</p>
+      <p class="warn">Opening destroys this note on the server. Copy it before you close the tab.</p>
+      <label for="pw-e3">Password</label>
+      <input id="pw-e3" type="password" value="wrong">
+      <p class="error">That password didn't work. Check it and try again.</p>
+      <div class="press"><button class="wax">Open</button><p class="hint">Expires Dec 7, 2026, 10:52 AM.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. Reader: opened -->
+<section class="frame" aria-labelledby="e4">
+  <p class="screen-name" id="e4">4. Reader: opened</p>
+  <header class="top"><span class="dot" aria-hidden="true"></span><b>sealnote</b></header>
+  <div class="stage">
+    <div class="letter opened">
+<pre><span class="k">DATABASE_URL</span>=postgres://portal:7fQx9kLm2@db.acme.internal:5432/portal
+<span class="k">REDIS_URL</span>=redis://:a81bd2@cache.acme.internal:6379
+<span class="k">STRIPE_SECRET_KEY</span>=sk_test_51Hc8pQ2eZvKYlo2C0aBcDeFg
+<span class="k">STRIPE_WEBHOOK_SECRET</span>=whsec_9vT3kq8LmN2pX
+<span class="k">SENDGRID_API_KEY</span>=SG.x7Lq2.Pz9_mKd8Wq
+<span class="k">SESSION_SECRET</span>=c4e1f0b9a27d4c86</pre>
+    </div>
+    <div class="copy">
+      <h2>Opened</h2>
+      <p class="warn">This note is now deleted from the server. This tab holds the only copy.</p>
+      <div class="actions"><button class="gold">Copy</button><button>Download as .env</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. Edge states -->
+<section class="frame" aria-labelledby="e5">
+  <p class="screen-name" id="e5">5. Reader: gone, or link missing its key</p>
+  <header class="top"><span class="dot" aria-hidden="true"></span><b>sealnote</b></header>
+  <div class="stage">
+    <div class="envelope gone"><span class="waxmark">gone</span></div>
+    <div class="copy">
+      <h2>This note is gone</h2>
+      <p class="lede">It was already opened, or it expired. Ask the sender to seal it again.</p>
+      <h2 style="font-size:24px;margin-top:32px">Or: this link is incomplete</h2>
+      <p class="lede">The key part after # is missing, so the envelope can't be opened. Ask the sender for the full link.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 6. Manage -->
+<section class="frame" aria-labelledby="e6">
+  <p class="screen-name" id="e6">6. Manage (sender only)</p>
+  <header class="top"><span class="dot" aria-hidden="true"></span><b>sealnote</b></header>
+  <div class="stage">
+    <div class="letter">
+<pre><span class="k">STRIPE_SECRET_KEY</span>=sk_test_51Hc8pQ2eZvKYlo2C0rotated
+<span class="k">STRIPE_WEBHOOK_SECRET</span>=whsec_9vT3kq8LmN2pX</pre>
+      <span class="count">editing · same link and password after you save</span>
+    </div>
+    <div class="copy">
+      <h2>Your note is still waiting</h2>
+      <div class="meta"><span class="chip">Expires Dec 7, 10:52 AM</span><span class="chip">Destroyed the first time it's opened</span></div>
+      <div class="actions"><button class="gold">Save changes</button><button>Cancel</button></div>
+      <div class="actions" style="margin-top:36px"><button class="danger">Delete it now</button></div>
+      <p class="hint">Press twice. The link you sent will stop working.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

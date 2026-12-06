@@ -24,7 +24,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(-
 /* top bar */
 .top { display: flex; align-items: center; gap: 12px; padding: 24px 40px; max-width: 1440px; width: 100%; margin: 0 auto; }
 .top a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 12px; }
-.seal { width: 30px; height: 30px; border-radius: 50%; flex: none; background: radial-gradient(circle at 35% 35%, #e0644f, var(--wax) 60%, #8e2b1d); box-shadow: 0 0 0 2px #2a1612; }
+.seal { width: 34px; height: 34px; flex: none; background: url(/mark.svg) center / contain no-repeat; }
 .top b { font-size: 18px; letter-spacing: -0.01em; }
 .top .tag { color: var(--muted); font-size: 14px; }
 
@@ -50,8 +50,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(-
 .eq, .c { color: var(--dim); }
 
 /* the stamp: one motion moment, answering "Seal it" */
-.window.stamped::after { content: ""; position: absolute; right: 32px; bottom: 32px; width: 92px; height: 92px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 32%, #e57360, var(--wax) 55%, #7d2519); box-shadow: 0 0 0 5px #2a1612, 0 10px 30px #000a; pointer-events: none; }
+.window.stamped::after { content: ""; position: absolute; right: 32px; bottom: 32px; width: 104px; height: 104px;
+  background: url(/mark.svg) center / contain no-repeat; filter: drop-shadow(0 10px 18px #000a); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   .window.stamped::after { animation: press .5s cubic-bezier(.2, 1.4, .4, 1) both; }
   @keyframes press { from { transform: scale(1.6); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -92,7 +92,7 @@ button.danger:hover:not(:disabled) { background: #2a1512; border-color: #6b2f27;
 .status dt { color: var(--muted); font-size: 13px; }
 .status dd { margin: 0 0 10px; }
 .empty { text-align: center; }
-.empty .seal { display: block; width: 64px; height: 64px; margin: 0 auto 18px; filter: grayscale(.7) brightness(.7); }
+.empty .seal { display: block; width: 72px; height: 72px; margin: 0 auto 18px; background-image: url(/mark-broken.svg); }
 .foot { color: var(--muted); font-size: 13px; text-align: center; padding: 0 40px 28px; margin: 0; }
 a.button-link { color: var(--gold); }
 

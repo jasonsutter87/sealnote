@@ -247,3 +247,13 @@ test('notes that expired while the server was down are erased at startup', async
   assert.equal(await bytesOnDisk(file, needle), false);
   await new Promise((r) => later.close(r));
 });
+
+test('brand files are served as SVG', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  for (const f of ['/mark.svg', '/mark-broken.svg', '/favicon.svg']) {
+    const r = await fetch(s.base + f);
+    assert.equal(r.status, 200, f);
+    assert.equal(r.headers.get('content-type'), 'image/svg+xml');
+  }
+});

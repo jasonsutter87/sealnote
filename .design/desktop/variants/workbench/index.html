@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sealnote desktop: workbench</title>
+<style>
+:root {
+  --bg: #0f131b; --card: #171d29; --well: #0c1017; --line: #2a3345;
+  --ink: #e7eaf0; --muted: #95a0b4; --dim: #8a95aa;
+  --gold: #e8b04a; --wax: #c2412d; --ok: #4fb286;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* storyboard: each screen is one frame */
+.frame { min-height: 100vh; padding: 28px 40px 56px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; }
+.screen-name { color: var(--dim); font-size: 13px; margin: 0 0 18px; }
+
+.top { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+.seal { width: 30px; height: 30px; border-radius: 50%; flex: none; background: radial-gradient(circle at 35% 35%, #e0644f, var(--wax) 60%, #8e2b1d); box-shadow: 0 0 0 2px #2a1612; }
+.top b { font-size: 18px; letter-spacing: -0.01em; }
+.top span { color: var(--muted); font-size: 14px; margin-left: 8px; }
+.top nav { margin-left: auto; color: var(--muted); font-size: 14px; }
+
+/* the desk: content left, actions right */
+.desk { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; max-width: 1360px; width: 100%; margin: 0 auto; align-items: start; }
+
+.window { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-height: 560px; }
+.window-bar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.window-bar .file { font-family: var(--mono); color: var(--ink); }
+.window-bar .meta { margin-left: auto; font-size: 13px; }
+
+.editor { flex: 1; display: grid; grid-template-columns: 48px 1fr; font: 14px/1.75 var(--mono); background: var(--well); }
+.gutter { color: var(--dim); text-align: right; padding: 16px 12px 16px 0; user-select: none; border-right: 1px solid #1c2332; }
+.code { padding: 16px 18px; white-space: pre; overflow: auto; }
+.k { color: #9fc3ff; } .eq { color: var(--dim); } .v { color: var(--ink); } .c { color: var(--dim); }
+.cipher { color: var(--dim); white-space: pre-wrap; word-break: break-all; }
+.plain .code { color: var(--ink); }
+.window.opened { border-color: #2f5c48; }
+
+.stamp { position: relative; }
+.stamp::after { content: ""; position: absolute; right: 28px; bottom: 28px; width: 92px; height: 92px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #e57360, var(--wax) 55%, #7d2519); box-shadow: 0 0 0 5px #2a1612, 0 10px 30px #000a; }
+
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px; position: sticky; top: 24px; }
+.panel h1, .panel h2 { margin: 0 0 4px; font-size: 20px; }
+.panel .lede { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
+label, .label { display: block; font-weight: 600; font-size: 14px; margin: 16px 0 6px; }
+.row { display: flex; gap: 8px; }
+input[type=text], input[type=password], select { width: 100%; min-width: 0; background: var(--well); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; font: 14px var(--mono); }
+select { font-family: var(--sans); width: auto; }
+.hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+.pair { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.check input { accent-color: var(--gold); width: 16px; height: 16px; }
+button { font: 14px var(--sans); border-radius: 8px; padding: 9px 14px; cursor: pointer; border: 1px solid var(--line); background: transparent; color: var(--ink); white-space: nowrap; }
+button.primary { background: var(--gold); border-color: var(--gold); color: #1a1406; font-weight: 700; width: 100%; padding: 12px; font-size: 16px; margin-top: 22px; }
+button.danger { color: #ff8b7a; border-color: #6b2f27; }
+.divider { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
+.channel { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-top: 12px; }
+.channel .label { margin-top: 0; }
+.channel.keep { border-style: dashed; }
+.warn { color: var(--gold); background: #2b2312; border: 1px solid #5a4719; border-radius: 8px; padding: 10px 12px; font-size: 14px; margin: 0 0 14px; }
+.error { color: #ff8b7a; font-size: 14px; margin: 10px 0 0; }
+.status dt { color: var(--muted); font-size: 13px; }
+.status dd { margin: 0 0 12px; }
+.center { flex: 1; display: grid; place-items: center; }
+.empty { max-width: 460px; text-align: center; }
+.empty .seal { width: 64px; height: 64px; margin: 0 auto 18px; filter: grayscale(.7) brightness(.7); }
+.empty h2 { margin: 0 0 8px; }
+.empty p { color: var(--muted); }
+
+@media (max-width: 900px) {
+  .frame { padding: 20px 16px 40px; }
+  .desk { grid-template-columns: 1fr; }
+  .panel { position: static; }
+  .window { min-height: 320px; }
+  .top span, .top nav { display: none; }
+  .code { white-space: pre-wrap; word-break: break-all; }
+  .stamp::after { width: 56px; height: 56px; right: 16px; bottom: 16px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stamp::after { animation: press .5s cubic-bezier(.2,1.4,.4,1) both; }
+  @keyframes press { from { transform: scale(1.6); opacity: 0; } to { transform: none; opacity: 1; } }
+}
+</style>
+</head>
+<body>
+<main>
+
+<!-- 1. Compose -->
+<section class="frame" aria-labelledby="s1">
+  <p class="screen-name" id="s1">1. Compose</p>
+  <header class="top"><span class="seal" aria-hidden="true"></span><b>sealnote</b><span>Send a secret without Slack</span><nav>How it works</nav></header>
+  <div class="desk">
+    <div class="window">
+      <div class="window-bar"><span class="file">secret</span><span class="meta">6 keys · 312 characters · stays in this tab until you seal it</span></div>
+      <div class="editor">
+<div class="gutter">1<br>2<br>3<br>4<br>5<br>6<br>7<br>8</div>
+<div class="code"><span class="c"># acme-portal production</span>
+<span class="k">DATABASE_URL</span><span class="eq">=</span><span class="v">postgres://portal:7fQx9kLm2@db.acme.internal:5432/portal</span>
+<span class="k">REDIS_URL</span><span class="eq">=</span><span class="v">redis://:a81bd2@cache.acme.internal:6379</span>
+<span class="k">STRIPE_SECRET_KEY</span><span class="eq">=</span><span class="v">sk_test_51Hc8pQ2eZvKYlo2C0aBcDeFg</span>
+<span class="k">STRIPE_WEBHOOK_SECRET</span><span class="eq">=</span><span class="v">whsec_9vT3kq8LmN2pX</span>
+<span class="k">SENDGRID_API_KEY</span><span class="eq">=</span><span class="v">SG.x7Lq2.Pz9_mKd8Wq</span>
+<span class="k">SESSION_SECRET</span><span class="eq">=</span><span class="v">c4e1f0b9a27d4c86</span>
+</div>
+      </div>
+    </div>
+    <aside class="panel" aria-label="Seal settings">
+      <h1>Seal it</h1>
+      <p class="lede">Your browser encrypts it. The server only ever holds scrambled text.</p>
+      <label for="pw1">Password the reader will type</label>
+      <input id="pw1" type="text" value="k7m3-qx9p-hw4t-zr2n">
+      <div class="row" style="margin-top:8px"><button>Hide</button><button>Make one</button></div>
+      <p class="hint">Send it a different way than the link: a text message or a call.</p>
+      <div class="pair">
+        <label for="ttl1" style="margin:0">Expires after</label>
+        <select id="ttl1"><option>1 hour</option><option selected>1 day</option><option>7 days</option></select>
+      </div>
+      <div class="pair"><span class="check"><input type="checkbox" checked id="b1"><label for="b1" style="margin:0;font-weight:400">Destroy after it's opened once</label></span></div>
+      <button class="primary">Seal it</button>
+    </aside>
+  </div>
+</section>
+
+<!-- 2. Sealed -->
+<section class="frame" aria-labelledby="s2">
+  <p class="screen-name" id="s2">2. Sealed: send two things, two ways</p>
+  <header class="top"><span class="seal" aria-hidden="true"></span><b>sealnote</b><span>Send a secret without Slack</span></header>
+  <div class="desk">
+    <div class="window stamp">
+      <div class="window-bar"><span class="file">secret</span><span class="meta">sealed · AES-256-GCM · this is all the server has</span></div>
+      <div class="editor"><div class="gutter">1</div><div class="code cipher">xQ7pK2vN9mLc4R8tYw1ZbE6hJ3fD0sGaUq5oVi_Tn-KyMl8Xr2Wc7Pz4Hb9Ne1Fj6Dg3Ak0Su5Qo8Lt2Ym7Vh4Ri9Cx1Bw6Ze3Gp0Nk5Ma8Js2Fd7Tq4Lv9Hy1Ob6Wu3Ec0Ir5Xn8Pg2Dk7Mz4Ao9Sl1Qf6Vj3Ct0Bh5Ky8Nr2Gw7Ex4Ui9Ps1Lm6Zd3Ha0Tv5Oc8Jq2Rb7Wn4Fg9Ik1Ye6Xs3Mu0Al5Dp8Ht2Qz7Cv4Lo9Gr1Nj6Kw3Sb0Ef5Px8Ty2Vd7Im4Ua9Oh1Rk6Zq3Wl0Fn5Bc8Gs2Je7Mx4Dt9Ay1Lp6Hv3Qo0Kg5Ni8Wf2Cr7Pu4Eb9Tj1Sz6Vm3Yd0Xl5Ah8Rq2Ow7In4Fk9Gc1Hs6Mt3Bv0Lu5Dz8Jy2Ne7Pa4Wx9Ki1Qg6Ub3Er0Cm5Zf8Sn2Oj7Tl4Xh9Vp1Rd6Ay3Iw0Mk5Gb8Lq2Fe7Hs4Pt9Cz1No6Ju3Dv0Ya5Qx8Wm2Ki7Bl4Eg9Rf1Sc6Oh3Zr0Tn5Up8Vd2Mj7Aw4Gq9Lx1Hk6Ib3Fy0Ps5Ce8No2Dt7Je4Qa9Zv1Wl6Rm3Kh0Uf5Xg8Oc2Sb7Bi4Ty9Mn1Gp6Vz3Ar0Ld5Hw8Eq2Fj7Kt4Ix9Cs1Ou6Pk3Ny0Rb5De8Zm2Wh7Jl4Qa9Gv1Uc6Xf3Ti0Mo5Be8Sp2Ky7Hr4Ln9Ez1Fd6Vw3Cq0Ig5Aj8Nx2Ou7Rk4Pm9Gs1Yb6Th3Dl0Wf5Zc8Jv2Qe7Mi4Hn9Ua1Ky6Xp3Bo0Lr5Ct8Ed2Sg7Fw4Iz9Vh1Nq6Am3Jx0Ob5Pl8Rs2Gu7Dy4Tk9We1Mc6Zf3Hj0Qi5Bv8Kn2Lt7Xa4Uo9Cp1Fr6Eg3Sw0Iy5Nm8Dh2Vq7Jk4Bz9Ol1Pe6Ru3Gx0Ma5Ts8Wd2Hc7Yf4Kv9Ln1Zj6Ab3Qo0Ui5Fp8Cy2Ew7Sk4Xm9Ir1Dg6Nt3Bh0Vl5Ja8Oz2Pq7Mu4Gf9Hy1Rc6Te3Wn0Ks5Lb8Zd2Qx7Ai4Fv9Uo1Cj6Em3Sp0Yg5Iw8Nh2Dk7Br4Vt9Ol1Ja6Mz3Px0Gq5Hu8Rf2Te7Wc4Ky9Ls1Zb6Qn3Ad0Ui5Fo8Ch2Ev7Sx4Xg9Im1Dr6Nj3Bw0Vk5Jt8Oa2Pz7Mp4Gl9Hq1Ry6Ts3We0Kf5Lc8Zn2Qu7Ah4Fb9Ux1Cd6Ei3So0Ym5Iv8Ng2Dw7Bj4Vr9Ok1Jl6Mt3Pa0Gz5Hp8Rx2Tq7Wy4Ks9Le1Zf6Qc3An0Uh5Fu8Cb2Ex7Sd4Xi9Io1Dm6Ng3Bv0Vw5Jj8Ot2Pk7Mr4Ga9Hl1Rz6Tp3Wq0Ky5Ls8Ze2Qf7Ac4Fn9Uh1Cu6Eb3Sx0Yd5Ii8No2Dm7Bg4Vv9Ow1Jj6Mt3Pr0Gk5Ha8Rl2Tz7Wp4Kq9Ly1Zs6Qe3Af0Uc5Fn8Ch2Eu7Sb4Xx9Id1</div></div>
+    </div>
+    <aside class="panel" aria-label="Send it">
+      <h2>Sealed. Now send two things, two ways.</h2>
+      <p class="lede">Expires Dec 7, 10:52 AM, or as soon as it's opened.</p>
+      <div class="channel">
+        <span class="label">1. The link: email it, or paste it in Slack</span>
+        <div class="row"><input type="text" readonly aria-label="Share link" value="https://notes.example.com/n/dcSL4OwXRGGJE9TebTYISg#vgiwi_IAOZx2s3cX"><button>Copy link</button></div>
+      </div>
+      <div class="channel">
+        <span class="label">2. The password: text it, or say it on a call</span>
+        <div class="row"><input type="password" readonly aria-label="Password to send" value="k7m3-qx9p-hw4t-zr2n"><button>Copy password</button></div>
+      </div>
+      <div class="channel keep">
+        <span class="label">Keep this one: your manage link</span>
+        <div class="row"><input type="text" readonly aria-label="Manage link" value="https://notes.example.com/m/dcSL4OwXRGGJE9TebTYISg#vgiwi…"><button>Copy</button></div>
+        <p class="hint">Edit or delete the note later. Don't send it: anyone with it can change the note.</p>
+      </div>
+      <hr class="divider">
+      <button>Seal another</button>
+    </aside>
+  </div>
+</section>
+
+<!-- 3. Reader: sealed -->
+<section class="frame" aria-labelledby="s3">
+  <p class="screen-name" id="s3">3. Reader: a sealed note</p>
+  <header class="top"><span class="seal" aria-hidden="true"></span><b>sealnote</b><span>Someone sent you a sealed note</span></header>
+  <div class="desk">
+    <div class="window">
+      <div class="window-bar"><span class="file">sealed note</span><span class="meta">This is all the server has. Without the password it stays scrambled.</span></div>
+      <div class="editor"><div class="gutter">1</div><div class="code cipher">xQ7pK2vN9mLc4R8tYw1ZbE6hJ3fD0sGaUq5oVi_Tn-KyMl8Xr2Wc7Pz4Hb9Ne1Fj6Dg3Ak0Su5Qo8Lt2Ym7Vh4Ri9Cx1Bw6Ze3Gp0Nk5Ma8Js2Fd7Tq4Lv9Hy1Ob6Wu3Ec0Ir5Xn8Pg2Dk7Mz4Ao9Sl1Qf6Vj3Ct0Bh5Ky8Nr2Gw7Ex4Ui9Ps1Lm6Zd3Ha0Tv5Oc8Jq2Rb7Wn4Fg9Ik1Ye6Xs3Mu0Al5Dp8Ht2Qz7Cv4Lo9Gr1Nj6Kw3Sb0Ef5Px8Ty2Vd7Im4Ua9Oh1Rk6Zq3Wl0Fn5Bc8Gs2Je7Mx4Dt9Ay1Lp6Hv3Qo0Kg5Ni8Wf2Cr7Pu4Eb9Tj1Sz6Vm3Yd0Xl5Ah8Rq2Ow7In4Fk9Gc1Hs6Mt3Bv0Lu5Dz8Jy2Ne7Pa4Wx9Ki1Qg6Ub3Er0Cm5Zf8Sn2Oj7Tl4Xh9Vp1Rd6Ay3Iw0Mk5Gb8Lq2Fe7Hs4Pt9</div></div>
+    </div>
+    <aside class="panel" aria-label="Open the note">
+      <h2>Open it</h2>
+      <p class="lede">Type the password the sender gave you. It's decrypted here, in your browser.</p>
+      <p class="warn">Opening destroys this note on the server. Copy it before you close the tab.</p>
+      <label for="pw3">Password</label>
+      <input id="pw3" type="password" value="wrong-one">
+      <p class="error">That password didn't work. Check it and try again.</p>
+      <button class="primary">Open</button>
+      <p class="hint">Expires Dec 7, 2026, 10:52 AM.</p>
+    </aside>
+  </div>
+</section>
+
+<!-- 4. Reader: opened -->
+<section class="frame" aria-labelledby="s4">
+  <p class="screen-name" id="s4">4. Reader: opened</p>
+  <header class="top"><span class="seal" aria-hidden="true"></span><b>sealnote</b><span>Someone sent you a sealed note</span></header>
+  <div class="desk">
+    <div class="window opened plain">
+      <div class="window-bar"><span class="file">.env</span><span class="meta">6 keys · decrypted in this browser</span></div>
+      <div class="editor">
+<div class="gutter">1<br>2<br>3<br>4<br>5<br>6<br>7</div>
+<div class="code"><span class="c"># acme-portal production</span>
+<span class="k">DATABASE_URL</span><span class="eq">=</span>postgres://portal:7fQx9kLm2@db.acme.internal:5432/portal
+<span class="k">REDIS_URL</span><span class="eq">=</span>redis://:a81bd2@cache.acme.internal:6379
+<span class="k">STRIPE_SECRET_KEY</span><span class="eq">=</span>sk_test_51Hc8pQ2eZvKYlo2C0aBcDeFg
+<span class="k">STRIPE_WEBHOOK_SECRET</span><span class="eq">=</span>whsec_9vT3kq8LmN2pX
+<span class="k">SENDGRID_API_KEY</span><span class="eq">=</span>SG.x7Lq2.Pz9_mKd8Wq
+<span class="k">SESSION_SECRET</span><span class="eq">=</span>c4e1f0b9a27d4c86</div>
+      </div>
+    </div>
+    <aside class="panel" aria-label="Save it">
+      <h2>Opened</h2>
+      <p class="warn">This note is now deleted from the server. This tab holds the only copy.</p>
+      <button class="primary" style="margin-top:6px">Copy</button>
+      <button style="width:100%;margin-top:10px">Download as .env</button>
+      <hr class="divider">
+      <p class="hint">Done with it? Close this tab. Nothing is left on the server.</p>
+    </aside>
+  </div>
+</section>
+
+<!-- 5. Edge states -->
+<section class="frame" aria-labelledby="s5">
+  <p class="screen-name" id="s5">5. Reader: gone, and link missing its key</p>
+  <header class="top"><span class="seal" aria-hidden="true"></span><b>sealnote</b></header>
+  <div class="desk">
+    <div class="window">
+      <div class="window-bar"><span class="file">sealed note</span><span class="meta">link is missing its key</span></div>
+      <div class="editor"><div class="gutter">1</div><div class="code cipher">xQ7pK2vN9mLc4R8tYw1ZbE6hJ3fD0sGaUq5oVi_Tn-KyMl8Xr2Wc7Pz4Hb9Ne1Fj6Dg3Ak0Su5Qo8Lt2Ym7Vh4Ri9Cx1Bw6Ze3Gp0Nk5Ma8Js2Fd7Tq4Lv9Hy1Ob6Wu3Ec0Ir5Xn8Pg2Dk7Mz4Ao9Sl1Qf6Vj3Ct0Bh5Ky8Nr2Gw7Ex4Ui9Ps1Lm6Zd3Ha0Tv5Oc8Jq2</div></div>
+    </div>
+    <aside class="panel">
+      <h2>This link is incomplete</h2>
+      <p class="lede">The key part after # is missing, so there's nothing to type a password into. Ask the sender for the full link.</p>
+      <hr class="divider">
+      <h2>Or: this note is gone</h2>
+      <p class="lede">It was already opened, or it expired. Ask the sender to seal it again.</p>
+    </aside>
+  </div>
+</section>
+
+<!-- 6. Manage -->
+<section class="frame" aria-labelledby="s6">
+  <p class="screen-name" id="s6">6. Manage (sender only)</p>
+  <header class="top"><span class="seal" aria-hidden="true"></span><b>sealnote</b><span>Manage a note you sent</span></header>
+  <div class="desk">
+    <div class="window">
+      <div class="window-bar"><span class="file">secret</span><span class="meta">editing · same link and password after you save</span></div>
+      <div class="editor">
+<div class="gutter">1<br>2<br>3</div>
+<div class="code"><span class="k">STRIPE_SECRET_KEY</span><span class="eq">=</span><span class="v">sk_test_51Hc8pQ2eZvKYlo2C0rotated</span>
+<span class="k">STRIPE_WEBHOOK_SECRET</span><span class="eq">=</span><span class="v">whsec_9vT3kq8LmN2pX</span>
+</div>
+      </div>
+    </div>
+    <aside class="panel" aria-label="Note status">
+      <h2>Still waiting to be opened</h2>
+      <dl class="status">
+        <dt>Expires</dt><dd>Dec 7, 2026, 10:52 AM</dd>
+        <dt>When opened</dt><dd>Destroyed the first time</dd>
+      </dl>
+      <button class="primary" style="margin-top:4px">Save changes</button>
+      <button style="width:100%;margin-top:10px">Cancel</button>
+      <hr class="divider">
+      <button class="danger" style="width:100%">Delete it now</button>
+      <p class="hint">Press twice. The link you sent will stop working.</p>
+    </aside>
+  </div>
+</section>
+
+</main>
+</body>
+</html>
