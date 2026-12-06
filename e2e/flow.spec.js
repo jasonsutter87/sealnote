@@ -103,8 +103,9 @@ test('sender edits through the manage link; reader gets the new text with the sa
   await expect(b.locator('#plain')).toHaveText('STRIPE_KEY=sk_test_rotated');
 
   // It burned, so the manage page now says it's gone.
-  await m.reload();
-  await expect(m.locator('#gone')).toBeVisible();
+  const m2 = await browser.newPage();
+  await m2.goto(manage);
+  await expect(m2.locator('#gone')).toBeVisible();
 });
 
 test('sender deletes through the manage link (two presses); reader link dies', async ({ page, browser }) => {
@@ -257,4 +258,24 @@ test('if the sender edits while the reader has the page open, the reader gets th
   await expect(b.locator('#plain')).toHaveText('STRIPE_KEY=sk_test_rotated', { timeout: 15_000 });
   await expect(b.locator('#burned')).toBeVisible();
   await expect(b.locator('#meta')).toContainText('updated');
+});
+
+test('the manage page removes its keys from the address bar but keeps working (MBK-010)', async ({ page, browser }) => {
+  const { manage, password } = await sealNote(page);
+  const m = await browser.newPage();
+  await m.goto(manage);
+  await expect(m.locator('#manage')).toBeVisible();
+  expect(new URL(m.url()).hash).toBe('');
+  expect(await m.evaluate(() => history.length)).toBeGreaterThan(0);
+  // Still functional: unlock and edit with the keys held in memory.
+  await m.click('#start-edit');
+  await m.fill('#password', password);
+  await m.click('#open');
+  await expect(m.locator('#note')).toHaveValue(SECRET);
+  await m.fill('#note', 'A=1');
+  await m.click('#save');
+  await expect(m.locator('#saved')).toBeVisible();
+  // A reload loses the keys and says so, rather than failing oddly.
+  await m.reload();
+  await expect(m.locator('#bad-link')).toBeVisible();
 });

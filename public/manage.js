@@ -3,6 +3,9 @@ import { $, show, setError, when, setGutter, countKeys, plural } from './ui.js';
 
 const id = location.pathname.split('/').pop();
 const [linkKey = '', manageKey = ''] = location.hash.slice(1).split('.');
+// The keys now live only in this page's memory, not in the address bar, browser
+// history or a screenshot of the tab. (The reader page does the same.)
+if (location.hash) history.replaceState(null, '', location.pathname);
 const api = (action, body) =>
   fetch(`/api/notes/${encodeURIComponent(id)}/${action}`, {
     method: 'POST',
@@ -10,6 +13,7 @@ const api = (action, body) =>
     body: JSON.stringify({ manageKey, ...body }),
   });
 
+const KEY_43 = /^[A-Za-z0-9_-]{43}$/;
 let note = null;
 let password = '';
 
@@ -27,7 +31,7 @@ function editorMeta() {
 }
 
 async function load() {
-  if (linkKey.length !== 43 || manageKey.length !== 43) {
+  if (!KEY_43.test(linkKey) || !KEY_43.test(manageKey)) {
     return solo('bad-link');
   }
   const res = await fetch(`/api/notes/${encodeURIComponent(id)}`);
