@@ -49,10 +49,16 @@ pw.addEventListener('input', () => {
   $('pw-hint').classList.toggle('warn-text', short);
 });
 
+// What the server accepts, with room for the encryption overhead.
+const MAX_NOTE_BYTES = 150_000;
+
 $('seal').addEventListener('click', async () => {
   setError('compose-error');
   if (!note.value) return setError('compose-error', 'Write or paste something to seal first.');
   if (!pw.value) return setError('compose-error', 'Set a password, or press "Make one".');
+  if (new TextEncoder().encode(note.value).length > MAX_NOTE_BYTES) {
+    return setError('compose-error', `That's too big. A note can be up to ${MAX_NOTE_BYTES / 1000} KB. Split it into two.`);
+  }
   const btn = $('seal');
   btn.disabled = true;
   btn.textContent = 'Sealing…';
