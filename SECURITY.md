@@ -26,7 +26,7 @@ Please report vulnerabilities privately through GitHub's **Report a vulnerabilit
 - Strict CSP (`script-src 'self'`, no inline script, `frame-ancestors 'none'`), `no-referrer`, `no-store`, `nosniff`.
 - After opening, the key is removed from the address bar and browser history.
 - Erased data is erased: SQLite `secure_delete` zeroes removed rows, and the WAL is checkpointed and truncated after every sweep, burn, edit and delete. Expired notes are swept every minute and at startup.
-- Rate limits on create and read, and on wrong secrets for burn/edit/delete (a right secret is never blocked, so junk traffic can't stop a real reader from deleting their note). IPv6 visitors are limited per /64 block. Constant-time hash checks.
+- Rate limits on create and read, and on wrong secrets for burn/edit/delete (a right secret is never blocked, so junk traffic can't stop a real reader from deleting their note). IPv6 visitors are limited per /64 block, and creates also per /48 delegation. Limits slow one source down; they can't stop an attacker with many networks. Constant-time hash checks.
 - A total storage cap (`SEALNOTE_MAX_STORAGE_MB`) so nobody can fill the disk, and clean 507/503 answers when the disk is full or the database is unavailable. The expiry sweep can't crash the server.
 - `TRUST_PROXY` is validated at startup and off by default. Set it only to the value that matches your proxy, and only when nothing but that proxy can reach the port (see [self-hosting](docs/self-hosting.md#which-trust_proxy-value-do-i-need)). Otherwise visitors could forge the address the rate limits use.
 - Only a sane PBKDF2 iteration range (100k to 1M) is accepted, and the reader's browser refuses anything outside it, so a hostile note can't hang a recipient's tab.

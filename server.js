@@ -7,6 +7,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
+import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { MIN_ITERATIONS, MAX_ITERATIONS } from './public/crypto.js';
 
@@ -76,21 +77,46 @@ export function parseTrustProxy(value) {
 
 const peerName = (addr) => String(addr || '').replace(/^::ffff:/i, '').toLowerCase();
 
-// Rate limits count per visitor. One person on IPv6 controls a whole /64 (billions
-// of addresses), so IPv6 addresses are grouped by their first 64 bits.
-export function ipBucket(ip) {
-  const addr = String(ip).split('%')[0].toLowerCase();
-  const mapped = addr.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return mapped[1];
-  if (!addr.includes(':')) return addr;
-  const [head, tail] = addr.split('::');
-  const groups = (x) => (x ? x.split(':') : []);
-  const first = groups(head);
-  const last = tail === undefined ? [] : groups(tail);
-  const all = tail === undefined ? first : [...first, ...Array(Math.max(0, 8 - first.length - last.length)).fill('0'), ...last];
-  const bits = all.slice(0, 4).map((g) => parseInt(g, 16));
-  if (bits.length < 4 || bits.some(Number.isNaN)) return addr; // not an address we understand: use it as is
-  return bits.map((n) => n.toString(16)).join(':') + '::/64';
+// Clean up an address a proxy reported: drop brackets, a :port and a zone id.
+// Returns '' when it isn't an IP address at all.
+export function normalizeIp(ip) {
+  let a = String(ip ?? '').trim().toLowerCase();
+  let m;
+  if ((m = a.match(/^\[(.*)\](?::\d+)?$/))) a = m[1];
+  else if ((m = a.match(/^(\d+\.\d+\.\d+\.\d+):\d+$/))) a = m[1];
+  a = a.split('%')[0];
+  return isIP(a) ? a : '';
+}
+
+// An IPv6 address as eight 16-bit numbers.
+function groupsOf(addr) {
+  let a = addr;
+  const dotted = a.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted) {
+    const o = dotted[2].split('.').map(Number);
+    a = dotted[1] + ((o[0] << 8) | o[1]).toString(16) + ':' + ((o[2] << 8) | o[3]).toString(16);
+  }
+  const [head, tail] = a.split('::');
+  const part = (x) => (x ? x.split(':') : []);
+  const h = part(head);
+  const t = tail === undefined ? [] : part(tail);
+  const fill = tail === undefined ? 0 : 8 - h.length - t.length;
+  return [...h, ...Array(Math.max(0, fill)).fill('0'), ...t].map((g) => parseInt(g, 16));
+}
+
+// Rate limits count per visitor, not per address. One person on IPv6 controls a
+// whole /64 (and often a /56 or /48 from their provider), so IPv6 addresses are
+// grouped by their first `bits` bits (64 or 48). IPv4, including IPv4 written
+// as ::ffff:a.b.c.d, is used whole.
+export function ipBucket(ip, bits = 64) {
+  const a = normalizeIp(ip);
+  if (!a) return String(ip);
+  if (isIP(a) === 4) return a;
+  const g = groupsOf(a);
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) {
+    return `${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`;
+  }
+  return g.slice(0, bits / 16).map((n) => n.toString(16)).join(':') + `::/${bits}`;
 }
 
 export class Limiter {
@@ -182,7 +208,10 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   let storedBytes = countStored();
   const FULL = { error: 'this sealnote server is full right now, try again later' };
 
+  // Creates are counted twice: per /64 (one household) and, ten times looser,
+  // per /48 (a whole delegation, so hopping between /64s inside it doesn't help).
   const createLimit = new Limiter(limits.create ?? 30, 10 * 60_000);
+  const createLimitWide = new Limiter(limits.createWide ?? (limits.create ?? 30) * 10, 10 * 60_000);
   const readLimit = new Limiter(limits.read ?? 120, 60_000);
   // Counts only WRONG secrets on burn, edit and delete. A right secret is never
   // limited, so junk sent from a shared address can't stop a real reader from
@@ -220,7 +249,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     } catch (err) {
       report(err);
     }
-    createLimit.sweep(); readLimit.sweep(); authLimit.sweep(); editLimit.sweep();
+    createLimit.sweep(); createLimitWide.sweep(); readLimit.sweep(); authLimit.sweep(); editLimit.sweep();
   };
   const timer = setInterval(purge, Number(process.env.SEALNOTE_SWEEP_MS) || 60_000);
   timer.unref();
@@ -237,7 +266,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     const believe = trustProxy && (!peers || peers.has(peerName(req.socket.remoteAddress)));
     if (believe && trustProxy === 'cloudflare') ip = String(req.headers['cf-connecting-ip'] || '').trim();
     else if (believe) ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
-    return ip || req.socket.remoteAddress || '?';
+    return normalizeIp(ip) || req.socket.remoteAddress || '?';
   };
 
   function send(res, status, body, type = 'application/json; charset=utf-8', headers = {}) {
@@ -286,7 +315,9 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     } catch {
       return send(res, 400, { error: 'bad request' });
     }
-    const ip = ipBucket(clientIp(req));
+    const addr = clientIp(req);
+    const ip = ipBucket(addr);
+    const ip48 = ipBucket(addr, 48);
 
     if (req.method === 'GET' && STATIC[p]) return serveFile(res, ...STATIC[p]);
     if (req.method === 'GET' && /^\/n\/[A-Za-z0-9_-]{22}$/.test(p)) return serveFile(res, 'note.html', 'text/html; charset=utf-8');
@@ -294,7 +325,10 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     if (req.method === 'GET' && p === '/healthz') return send(res, 200, { ok: true });
 
     if (req.method === 'POST' && p === '/api/notes') {
-      if (!createLimit.take(ip)) return send(res, 429, { error: 'too many notes, try again later' }, undefined, { 'Retry-After': String(createLimit.retryAfter(ip)) });
+      if (!createLimit.take(ip) || !createLimitWide.take(ip48)) {
+        const wait = Math.max(createLimit.retryAfter(ip), createLimitWide.retryAfter(ip48));
+        return send(res, 429, { error: 'too many notes, try again later' }, undefined, { 'Retry-After': String(wait) });
+      }
       const body = await readJson(req);
       const ttl = typeof body.ttl === 'string' && Object.hasOwn(TTLS, body.ttl) ? TTLS[body.ttl] : 0;
       if (!ttl) return send(res, 400, { error: 'ttl must be one of ' + Object.keys(TTLS).join(', ') });

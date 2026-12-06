@@ -75,7 +75,7 @@ No `npm install` is needed to run it: there are no runtime dependencies. (`npm i
 
 sealnote is anonymous: anyone who can reach a public instance can seal a note. The limits that keep one visitor from filling it up:
 
-- 30 new notes per 10 minutes per visitor. IPv6 visitors are counted per /64 block, so rotating through addresses doesn't help.
+- 30 new notes per 10 minutes per visitor, and 300 per 10 minutes for a whole IPv6 /48 delegation. IPv6 visitors are counted per /64 block first, so switching addresses inside one home connection doesn't help. Someone with many separate networks, a botnet or a pool of proxies can still get past per-address limits, which is why the storage limits below exist.
 - A note is at most about 150 KB.
 - The `SEALNOTE_MAX_STORAGE_MB` cap above, for everyone together.
 - Wrong secrets on open, edit and delete are limited per visitor. Right ones never are, so nobody can use up your readers' allowance by sending junk.

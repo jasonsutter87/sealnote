@@ -471,6 +471,17 @@ test('IPv6 addresses are limited per /64, not per address (MBK-002)', async () =
   assert.equal(ipBucket('::ffff:203.0.113.9'), '203.0.113.9');
   assert.equal(ipBucket('203.0.113.9'), '203.0.113.9');
   assert.equal(ipBucket('::1'), ipBucket('0:0:0:0:5::9'));
+  // MBK-024: ports, brackets and every spelling of a mapped IPv4 address.
+  assert.equal(ipBucket('1.2.3.4:5555'), '1.2.3.4');
+  assert.equal(ipBucket('[2001:db8:1:2::1]:443'), ipBucket('2001:db8:1:2::9'));
+  assert.equal(ipBucket('[2001:db8::1]'), ipBucket('2001:db8::2'));
+  for (const v of ['::ffff:102:304', '0:0:0:0:0:ffff:1.2.3.4', '::FFFF:1.2.3.4']) assert.equal(ipBucket(v), '1.2.3.4', v);
+  // MBK-022: a coarser /48 bucket for whole delegations.
+  assert.equal(ipBucket('2001:db8:1:2::1', 48), ipBucket('2001:db8:1:ffff::1', 48));
+  assert.notEqual(ipBucket('2001:db8:1::1', 48), ipBucket('2001:db8:2::1', 48));
+  const { normalizeIp } = await import('../server.js');
+  assert.equal(normalizeIp('not an ip'), '');
+  assert.equal(normalizeIp('1.2.3.4:80'), '1.2.3.4');
   assert.equal(ipBucket('fe80::1%en0'), ipBucket('fe80::2'));
   assert.equal(ipBucket('?'), '?');
 });
@@ -553,4 +564,26 @@ test('edits are limited per note, even with the right key; burn and delete are n
   // A reader's burn with the right proof still works for the busy note.
   const { proof } = await open(sealed.envelope, sealed.linkKey, 'pw');
   assert.equal((await s.api(`/api/notes/${body.id}/burn`, { method: 'POST', body: { proof } })).status, 204);
+});
+
+test('hopping between /64s inside one /48 hits the wider create limit (MBK-022)', async (t) => {
+  const s = await boot({ trustProxy: 'cloudflare', limits: { create: 2, createWide: 3 } });
+  t.after(s.close);
+  const sealed = await seal('x', 'pw', FAST);
+  const post = (cf) =>
+    fetch(s.base + '/api/notes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': cf },
+      body: JSON.stringify({ envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' }),
+    });
+  const codes = [];
+  for (let i = 1; i <= 5; i++) codes.push((await post(`2001:db8:7:${i}::1`)).status);
+  assert.deepEqual(codes, [201, 201, 201, 429, 429]);
+  assert.equal((await post('2001:db8:8:1::1')).status, 201, 'another /48 is unaffected');
+  // A garbage header falls back to the connection's own address instead of making its own bucket.
+  const bad = await boot({ trustProxy: true, limits: { create: 1 } });
+  t.after(bad.close);
+  const hit = (v) => fetch(bad.base + '/api/notes', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': v }, body: '{}' });
+  await hit('junk1');
+  assert.equal((await hit('junk2')).status, 429);
 });
