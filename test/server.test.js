@@ -539,3 +539,18 @@ test('backslash request targets are refused like // ones (MBK-020)', async (t) =
   assert.equal(await rawRequest(s.base, 'GET', '/%5chealthz'), 404);
   assert.equal(await rawRequest(s.base, 'GET', '/healthz'), 200);
 });
+
+test('edits are limited per note, even with the right key; burn and delete are not (MBK-021)', async (t) => {
+  const s = await boot({ limits: { edit: 3 } });
+  t.after(s.close);
+  const { body, sealed } = await makeNote(s.api, { burn: false });
+  const other = await makeNote(s.api, { burn: false });
+  const edit = (id) => s.api(`/api/notes/${id}/edit`, { method: 'POST', body: { manageKey: MANAGE.manageKey, envelope: sealed.envelope, proofHash: sealed.proofHash } });
+  const codes = [];
+  for (let i = 0; i < 5; i++) codes.push((await edit(body.id)).status);
+  assert.deepEqual(codes, [200, 200, 200, 429, 429]);
+  assert.equal((await edit(other.body.id)).status, 200, 'another note is unaffected');
+  // A reader's burn with the right proof still works for the busy note.
+  const { proof } = await open(sealed.envelope, sealed.linkKey, 'pw');
+  assert.equal((await s.api(`/api/notes/${body.id}/burn`, { method: 'POST', body: { proof } })).status, 204);
+});

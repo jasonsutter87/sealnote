@@ -104,7 +104,7 @@ $('save').addEventListener('click', async () => {
     const resealed = await seal($('note').value, password, { linkKey });
     const res = await api('edit', { envelope: resealed.envelope, proofHash: resealed.proofHash });
     if (res.status === 404) return gone();
-    if (!res.ok) throw new Error(res.status === 403 ? 'this manage link is not valid for this note' : `server said ${res.status}`);
+    if (!res.ok) throw new Error(res.status === 403 ? 'this manage link is not valid for this note' : res.status === 429 ? 'too many saves in a row, wait a minute and try again' : `server said ${res.status}`);
     note.envelope = resealed.envelope;
     show('saved');
   } catch (err) {

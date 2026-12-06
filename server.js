@@ -187,6 +187,10 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   // Counts only WRONG secrets on burn, edit and delete. A right secret is never
   // limited, so junk sent from a shared address can't stop a real reader from
   // burning their note, and guessing a secret is still capped.
+  // Edits write up to ~200 KB and truncate the WAL each time, and anyone can own
+  // a note, so even a right manage key gets a per-note allowance. Burn and delete
+  // end in erasure and stay unmetered for right secrets.
+  const editLimit = new Limiter(limits.edit ?? 10, 60_000);
   const authLimit = new Limiter(limits.auth ?? 30, 10 * 60_000);
 
   // Erase for real: drop the rows, then fold the WAL (which still holds old
@@ -216,7 +220,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     } catch (err) {
       report(err);
     }
-    createLimit.sweep(); readLimit.sweep(); authLimit.sweep();
+    createLimit.sweep(); readLimit.sweep(); authLimit.sweep(); editLimit.sweep();
   };
   const timer = setInterval(purge, Number(process.env.SEALNOTE_SWEEP_MS) || 60_000);
   timer.unref();
@@ -334,6 +338,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
           erase(row);
           return send(res, 204);
         }
+        if (!editLimit.take(id)) return send(res, 429, { error: 'too many edits, wait a moment' }, undefined, { 'Retry-After': String(editLimit.retryAfter(id)) });
         if (!validEnvelope(body.envelope)) return send(res, 400, { error: 'invalid envelope' });
         if (!isKey(body.proofHash)) return send(res, 400, { error: 'invalid proofHash' });
         const stored = cleanEnvelope(body.envelope);
