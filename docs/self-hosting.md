@@ -1,0 +1,75 @@
+# Self-hosting sealnote
+
+sealnote is one small Node program and one SQLite file. No other services, no accounts, no dependencies at run time.
+
+## What you need
+
+- A server or VM you control, with Docker (or Node 22.13+).
+- A domain name pointing at it, for HTTPS.
+- **HTTPS is required.** Browsers only allow the encryption on `https://` addresses or `localhost`. On plain `http://` the Seal it button won't work.
+
+## Option 1: Docker (recommended)
+
+```sh
+git clone https://github.com/jasonsutter87/sealnote.git
+cd sealnote
+docker compose up -d        # listens on 127.0.0.1:8787
+```
+
+The compose file already locks the container down: a read-only filesystem, all capabilities dropped, no privilege escalation, a non-root user. Notes live in the `sealnote-data` volume.
+
+Then put a TLS reverse proxy in front. With [Caddy](https://caddyserver.com), which gets and renews the certificate for you:
+
+```
+secrets.example.com {
+	reverse_proxy 127.0.0.1:8787
+}
+```
+
+That file is also in the repo as [`Caddyfile.example`](../Caddyfile.example). nginx, Traefik or any other proxy works the same way.
+
+## Option 2: Node directly
+
+```sh
+git clone https://github.com/jasonsutter87/sealnote.git
+cd sealnote
+npm start                   # http://127.0.0.1:8787
+```
+
+No `npm install` is needed to run it: there are no runtime dependencies. (`npm install` only fetches the test tools.)
+
+## Settings
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | `8787` | Port to listen on |
+| `HOST` | `127.0.0.1` (`0.0.0.0` in Docker) | Address to listen on |
+| `SEALNOTE_DATA` | `./data` (`/data` in Docker) | Folder for `sealnote.db` |
+| `TRUST_PROXY` | off | Set to `1` behind a reverse proxy, so rate limits see each visitor's real IP instead of the proxy's |
+| `SEALNOTE_SWEEP_MS` | `60000` | How often expired notes are erased, in milliseconds |
+
+## Checking it works
+
+```sh
+curl https://secrets.example.com/healthz     # {"ok":true}
+```
+
+Then seal a test note, open it in a private window, and check that the link stops working afterwards.
+
+## Backups
+
+**Skip them for this app.** The database holds only scrambled notes that expire within 7 days, and a backup would keep copies of notes the app has erased. If your host snapshots volumes automatically, leave this volume out.
+
+## Updating
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+The database upgrades itself on start. Notes that expired while the server was down are erased as soon as it starts.
+
+## Running it for clients
+
+- Use a domain your clients will recognize, such as `secrets.yourcompany.com`. Links from an unfamiliar domain look like phishing.
+- Tell clients once how it works: a link by email, a password by text. The [README](../README.md#got-a-sealnote-link) is written for them, so you can send them there.
