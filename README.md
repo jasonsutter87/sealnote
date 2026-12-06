@@ -1,77 +1,92 @@
-# sealnote
+<p align="center"><img src="public/mark.svg" width="96" alt="sealnote: a wax seal with a folded note pressed into it"></p>
 
-Send a secret (a `.env` file, an API key, a password) without pasting it into Slack.
+<h1 align="center">sealnote</h1>
 
-Your browser seals the note before it leaves. The server only ever stores scrambled text. To open it, the reader needs **two things that travel separately**: the link and the password.
+<p align="center">A safe way to hand over passwords, API keys and <code>.env</code> files.<br>Not over Slack, not in an email, and gone once it's been read.</p>
 
-| Who | Has | Sees |
+---
+
+## Got a sealnote link?
+
+Someone has sent you something private, like a password or a set of keys. Here's how to open it.
+
+1. **Open the link.** It came by email or chat. You'll see a scrambled note and a password box.
+2. **Type the password.** It came separately, usually by text message or on a call.
+3. **Copy it right away.** Press **Copy** or **Download as .env**. By default the note is deleted from the server as soon as you open it, so the open tab holds the only copy.
+
+![A sealed note waiting for its password](docs/images/3-reader-sealed.png)
+
+![The note, opened](docs/images/4-reader-opened.png)
+
+### If something looks wrong
+
+| You see | What it means | What to do |
 |---|---|---|
-| Sender | the note | a share link, the password, and a private manage link |
-| Reader | link + password | the note (then it can self-destruct) |
-| Anyone else | the page, or the server's database | scrambled text, and nowhere to type a password |
+| "That password didn't work" | A typo, or the wrong password | Check it and try again. Wrong attempts don't destroy the note. |
+| "This link is incomplete" | The end of the link (after `#`) got cut off when it was copied | Ask the sender to send the full link again. |
+| "This note is gone" | It was already opened, or it expired | Ask the sender to seal it again. If you didn't open it yourself, tell them. |
 
-- **Self-destruct** after the first open (on by default) and **expiry** after 1 hour, 1 day or 7 days.
-- **Edit or delete** later through your private manage link. Edits keep the same link and password.
-- **Gone means gone.** Expired, burned and deleted notes are overwritten with zeros in the database file, not just unlinked. A sweep runs every minute and at startup.
-- **Zero runtime dependencies.** Node 22 and one SQLite file. Small enough to read in one sitting.
+### Is this safe?
 
-## Run it
+Yes, and you don't have to take anyone's word for it.
+
+- **The note is locked in the sender's browser** before it leaves their computer, and **unlocked in yours**. The server in between only ever holds scrambled text.
+- **The link and the password travel separately.** Someone who sees the email has a link that opens nothing. Someone who sees the text message has a password with nowhere to type it.
+- **It disappears.** Once it's opened or expired, the note is deleted and its bytes are overwritten, so nothing is left on the server to leak later.
+- **The code is open.** Everything described here is in this repository.
+
+The full walkthrough, with diagrams: **[How sealnote works](docs/how-it-works.md)**.
+
+### Why not just Slack or email?
+
+Messages in Slack and email are kept indefinitely. They're searchable, synced to every device, included in backups and exports, and readable by anyone who later gets into the account. A secret pasted there stays there. A sealnote can be read once and is then gone for good.
+
+---
+
+## Sending a secret
+
+1. Paste the secret and choose a password. **Make one** creates a strong one you can read aloud.
+2. Choose when it expires (1 hour, 1 day or 7 days), and whether it's destroyed after the first open.
+3. Press **Seal it**. Send **the link** one way and **the password** another way.
+
+![Sealing a note](docs/images/2-sealed.png)
+
+Keep the **manage link** for yourself. It lets you edit the note (the link you sent keeps working) or delete it before it's opened.
+
+## Running your own
+
+sealnote is one small Node program with no dependencies and one SQLite file. It runs anywhere Docker runs:
 
 ```sh
+docker compose up -d
+```
+
+Put it behind HTTPS (a three-line Caddy config is included) and it's ready. Full guide: **[Self-hosting](docs/self-hosting.md)**.
+
+## Documentation
+
+| | |
+|---|---|
+| [How it works](docs/how-it-works.md) | The life of one note, who can see what, the keys, the storage and the API |
+| [Self-hosting](docs/self-hosting.md) | Docker, Node, HTTPS, settings, updates |
+| [Security](SECURITY.md) | What it protects against, what it doesn't, how to report a problem |
+
+## Developing
+
+```sh
+npm install          # test tools only; the app has no runtime dependencies
 npm start            # http://127.0.0.1:8787
+npm test             # crypto, API and storage tests (node:test)
+npm run test:e2e     # browser tests (Playwright)
 ```
 
-Requires Node 22.13 or newer. Notes are stored in `./data/sealnote.db`.
-
-## Self-host
-
-```sh
-docker compose up -d   # listens on 127.0.0.1:8787
-```
-
-Put it behind a TLS reverse proxy. Browsers only allow the crypto on `https://` or `localhost`. With [Caddy](https://caddyserver.com) that's three lines (see `Caddyfile.example`):
-
-```
-secrets.example.com {
-	reverse_proxy 127.0.0.1:8787
-}
-```
-
-| Variable | Default | |
-|---|---|---|
-| `PORT` | `8787` | |
-| `HOST` | `127.0.0.1` (`0.0.0.0` in Docker) | |
-| `SEALNOTE_DATA` | `./data` (`/data` in Docker) | folder for the SQLite file |
-| `TRUST_PROXY` | off | set `1` behind a proxy so rate limits see real client IPs |
-
-Backups are optional and best skipped: the database holds only ciphertext that expires within 7 days, and a backup would keep notes the app has erased.
-
-## How it works
-
-```
-linkKey   = 32 random bytes          → only in the URL after #, never sent to the server
-pwKey     = PBKDF2-SHA256(password, salt, 600 000)
-encKey    = HKDF(linkKey ‖ pwKey, salt, "enc")    → AES-256-GCM
-proof     = HKDF(linkKey ‖ pwKey, salt, "proof")  → server keeps SHA-256(proof)
-manageKey = 32 random bytes          → only in the sender's manage link; server keeps SHA-256
-```
-
-- Each note gets its own random salt, IV and link key.
-- The part of a URL after `#` is never sent to a server. So the server, its logs and its database never see the link key or the password.
-- With the link key missing, nobody can even start guessing passwords offline. If the link leaks too, a strong password still holds. The **Make one** button creates a 16-character one.
-- **Burn** requires the proof, which only a successful decrypt produces. So a stranger who has the link can't destroy a note before the real reader opens it.
-- **Edit and delete** require the manage key, which is never part of the share link.
-
-See [SECURITY.md](SECURITY.md) for the threat model and its limits.
-
-## Develop
-
-```sh
-npm install
-npm test             # crypto + API (node:test)
-npm run test:e2e     # browser flows (Playwright)
-```
+| Path | |
+|---|---|
+| `public/crypto.js` | All the encryption, in about 130 lines, the same in the browser and in tests |
+| `public/*.html`, `*.js` | The three pages: seal (`/`), open (`/n/:id`), manage (`/m/:id`) |
+| `server.js` | HTTP server and SQLite storage |
+| `test/`, `e2e/` | Unit and API tests, and browser tests |
 
 ## License
 
-MIT
+[MIT](LICENSE)
