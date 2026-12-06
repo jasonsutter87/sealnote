@@ -273,9 +273,9 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   }
 
   async function handle(req, res) {
-    // Only plain absolute paths. "//host/x" would otherwise parse as a host.
+    // Only plain absolute paths. "//host/x" and "/\\host/x" would otherwise parse as a host.
     const target = String(req.url || '');
-    if (!target.startsWith('/') || target.startsWith('//')) return send(res, 400, { error: 'bad request' });
+    if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\')) return send(res, 400, { error: 'bad request' });
     let p;
     try {
       p = new URL(target, 'http://x').pathname;

@@ -529,3 +529,13 @@ test('the sender can still delete and edit while junk fills the wrong-secret lim
   for (let i = 0; i < 5; i++) await s.api(`/api/notes/${body.id}/delete`, { method: 'POST', body: { manageKey: 'x' } });
   assert.equal((await s.api(`/api/notes/${body.id}/delete`, { method: 'POST', body: { manageKey: MANAGE.manageKey } })).status, 204);
 });
+
+test('backslash request targets are refused like // ones (MBK-020)', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  for (const target of ['/\\evil.example/healthz', '/\\healthz', '/api\\notes', '/n/AAAAAAAAAAAAAAAAAAAAAA\\x']) {
+    assert.equal(await rawRequest(s.base, 'GET', target), 400, target);
+  }
+  assert.equal(await rawRequest(s.base, 'GET', '/%5chealthz'), 404);
+  assert.equal(await rawRequest(s.base, 'GET', '/healthz'), 200);
+});
