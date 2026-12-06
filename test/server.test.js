@@ -257,3 +257,32 @@ test('brand files are served as SVG', async (t) => {
     assert.equal(r.headers.get('content-type'), 'image/svg+xml');
   }
 });
+
+test('rate limits key on the address the trusted proxy reports, not one the visitor wrote', async (t) => {
+  // Behind a plain proxy: the visitor can prepend fake X-Forwarded-For entries; only the last counts.
+  const s = await boot({ trustProxy: true, limits: { create: 1 } });
+  t.after(s.close);
+  const sealed = await seal('x', 'pw', FAST);
+  const post = (xff) =>
+    fetch(s.base + '/api/notes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': xff },
+      body: JSON.stringify({ envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' }),
+    });
+  assert.equal((await post('6.6.6.1, 10.0.0.5')).status, 201);
+  assert.equal((await post('6.6.6.2, 10.0.0.5')).status, 429); // same real client, spoofed first entry ignored
+  assert.equal((await post('10.0.0.9')).status, 201); // a different client
+
+  // Behind Cloudflare: CF-Connecting-IP, and X-Forwarded-For is ignored entirely.
+  const c = await boot({ trustProxy: 'cloudflare', limits: { create: 1 } });
+  t.after(c.close);
+  const cpost = (cf, xff) =>
+    fetch(c.base + '/api/notes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': cf, 'x-forwarded-for': xff },
+      body: JSON.stringify({ envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' }),
+    });
+  assert.equal((await cpost('203.0.113.7', '1.1.1.1')).status, 201);
+  assert.equal((await cpost('203.0.113.7', '2.2.2.2')).status, 429);
+  assert.equal((await cpost('203.0.113.8', '2.2.2.2')).status, 201);
+});

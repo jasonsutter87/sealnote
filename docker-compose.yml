@@ -8,7 +8,7 @@ services:
     ports:
       - "127.0.0.1:8787:8787"
     environment:
-      TRUST_PROXY: "1" # only if a reverse proxy sets X-Forwarded-For
+      TRUST_PROXY: "1" # behind a proxy that sets X-Forwarded-For; use "cloudflare" behind Cloudflare
     volumes:
       - sealnote-data:/data
     read_only: true

@@ -28,6 +28,8 @@ secrets.example.com {
 
 That file is also in the repo as [`Caddyfile.example`](../Caddyfile.example). nginx, Traefik or any other proxy works the same way.
 
+**No public IP, or don't want to open ports?** A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) works well: it connects out from your server, and Cloudflare serves HTTPS. Point it at `http://localhost:8787` and set `TRUST_PROXY=cloudflare`.
+
 ## Option 2: Node directly
 
 ```sh
@@ -45,7 +47,7 @@ No `npm install` is needed to run it: there are no runtime dependencies. (`npm i
 | `PORT` | `8787` | Port to listen on |
 | `HOST` | `127.0.0.1` (`0.0.0.0` in Docker) | Address to listen on |
 | `SEALNOTE_DATA` | `./data` (`/data` in Docker) | Folder for `sealnote.db` |
-| `TRUST_PROXY` | off | Set to `1` behind a reverse proxy, so rate limits see each visitor's real IP instead of the proxy's |
+| `TRUST_PROXY` | off | Behind a reverse proxy, so rate limits see each visitor's real IP instead of the proxy's. `1` reads the last `X-Forwarded-For` entry (the one your proxy added). `cloudflare` reads `CF-Connecting-IP`; use it behind Cloudflare or a Cloudflare Tunnel. |
 | `SEALNOTE_SWEEP_MS` | `60000` | How often expired notes are erased, in milliseconds |
 
 ## Checking it works

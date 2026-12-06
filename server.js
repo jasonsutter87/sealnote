@@ -137,8 +137,17 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   const timer = setInterval(purge, Number(process.env.SEALNOTE_SWEEP_MS) || 60_000);
   timer.unref();
 
-  const clientIp = (req) =>
-    (trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
+  // Which address to rate-limit by. Behind a proxy the socket address is the
+  // proxy's, so read what the proxy reports, but never a value the visitor
+  // could have written themselves:
+  //   'cloudflare': CF-Connecting-IP, which Cloudflare always overwrites
+  //   true / '1':   the LAST X-Forwarded-For entry, the one our own proxy appended
+  const clientIp = (req) => {
+    let ip = '';
+    if (trustProxy === 'cloudflare') ip = String(req.headers['cf-connecting-ip'] || '').trim();
+    else if (trustProxy) ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
+    return ip || req.socket.remoteAddress || '?';
+  };
 
   function send(res, status, body, type = 'application/json; charset=utf-8') {
     const payload = body === undefined ? '' : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
@@ -256,6 +265,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await mkdir(dataDir, { recursive: true });
   const port = Number(process.env.PORT || 8787);
   const host = process.env.HOST || '127.0.0.1';
-  const app = createApp({ dbPath: path.join(dataDir, 'sealnote.db'), trustProxy: process.env.TRUST_PROXY === '1' });
+  const app = createApp({ dbPath: path.join(dataDir, 'sealnote.db'), trustProxy: process.env.TRUST_PROXY === 'cloudflare' ? 'cloudflare' : process.env.TRUST_PROXY === '1' });
   app.listen(port, host, () => console.log(`sealnote on http://${host}:${port}`));
 }
