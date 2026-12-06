@@ -24,6 +24,7 @@ Someone has sent you something private, like a password or a set of keys. Here's
 |---|---|---|
 | "That password didn't work" | A typo, or the wrong password | Check it and try again. Wrong attempts don't destroy the note. |
 | "This link is incomplete" | The end of the link (after `#`) got cut off when it was copied | Ask the sender to send the full link again. |
+| "We couldn't delete this note from the server" | The note opened fine, but the delete step failed, so it is still on the server | Press **Delete it from the server now**. If it keeps failing, tell the sender. |
 | "This note is gone" | It was already opened, or it expired | Ask the sender to seal it again. If you didn't open it yourself, tell them. |
 
 ### Is this safe?
@@ -32,7 +33,7 @@ Yes, and you don't have to take anyone's word for it.
 
 - **The note is locked in the sender's browser** before it leaves their computer, and **unlocked in yours**. The server in between only ever holds scrambled text.
 - **The link and the password travel separately.** Someone who sees the email has a link that opens nothing. Someone who sees the text message has a password with nowhere to type it.
-- **It disappears.** Once it's opened or expired, the note is deleted and its bytes are overwritten, so nothing is left on the server to leak later.
+- **It disappears.** Once it's opened or expired, the note is deleted and its bytes are overwritten, so nothing is left on the server to leak later. (The opening person's browser triggers the delete. Someone who has both the link and the password could deliberately skip it, so never send both the same way. [Details](SECURITY.md).)
 - **The code is open.** Everything described here is in this repository.
 
 The full walkthrough, with diagrams: **[How sealnote works](docs/how-it-works.md)**.

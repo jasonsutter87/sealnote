@@ -110,6 +110,10 @@ After that, the link shows this:
 
 **A stranger can't destroy a note before you read it.** Only someone who actually unlocked the note can trigger the self-destruct, because the server asks for proof that only a successful unlock produces.
 
+**If the delete step fails, you are told.** After opening, the page asks the server to delete the note and retries a few times. If it still can't (the server is busy, or your connection dropped), the page says so in plain words, says the note is still on the server, and shows a **Delete it from the server now** button. It never shows "deleted" on a guess. If the sender edited the note while you were reading, the page loads the new version for you and deletes that.
+
+**What "destroyed after opening" does and doesn't mean.** The note is decrypted in the reader's browser, so the server can't see a read happen. It only learns about it because the reader's browser says so, using the proof described above. That protects against everyone who comes later: once the note is deleted, a second person with the same link and password finds nothing. It does not stop someone who has both the link and the password from deliberately skipping the delete step (or going offline, or modifying the page's code) and keeping the note on the server until it expires. This is true of any end-to-end encrypted design, and no setting can change it. Two people can also both read it if they open it at the same moment. If the note must not be readable twice, keep the expiry short and send the link and password by different channels, so that nobody gets both.
+
 ## Editing and deleting
 
 The sender's **manage link** opens a private page for the note.
