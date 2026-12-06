@@ -8,6 +8,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MIN_ITERATIONS, MAX_ITERATIONS } from './public/crypto.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -103,7 +104,7 @@ function validEnvelope(e) {
   return (
     e && typeof e === 'object' &&
     e.v === 1 && e.kdf === 'pbkdf2-sha256' &&
-    Number.isInteger(e.iter) && e.iter >= 100_000 && e.iter <= 10_000_000 &&
+    Number.isInteger(e.iter) && e.iter >= MIN_ITERATIONS && e.iter <= MAX_ITERATIONS &&
     typeof e.salt === 'string' && B64U.test(e.salt) && e.salt.length === 22 &&
     typeof e.iv === 'string' && B64U.test(e.iv) && e.iv.length === 16 &&
     typeof e.ct === 'string' && B64U.test(e.ct) && e.ct.length >= 22 && e.ct.length <= MAX_CT

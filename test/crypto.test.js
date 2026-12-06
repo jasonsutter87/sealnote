@@ -90,3 +90,12 @@ test('manage keys are random and hash to what the server stores', async () => {
   assert.notEqual(a.manageKey, b.manageKey);
   assert.equal(await sha256B64u(fromB64u(a.manageKey)), a.manageHash);
 });
+
+test('open refuses a hostile iteration count before running the key derivation (MBK-008)', async () => {
+  const { envelope, linkKey } = await seal('x', 'pw', { iterations: 100_000 });
+  const started = Date.now();
+  for (const iter of [10_000_000, 1_000_001, 99_999]) {
+    await assert.rejects(open({ ...envelope, iter }, linkKey, 'pw'), /unsupported note format/);
+  }
+  assert.ok(Date.now() - started < 1000, 'refused without deriving');
+});

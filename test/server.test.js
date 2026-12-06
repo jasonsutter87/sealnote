@@ -374,3 +374,15 @@ test('the sweep never throws, even when the database is broken (MBK-003)', async
   assert.doesNotThrow(() => s.app.purge());
   assert.equal((await s.api('/healthz')).status, 200);
 });
+
+test('only a sane PBKDF2 iteration count is accepted (MBK-008)', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { sealed } = await makeNote(s.api);
+  for (const iter of [99_999, 1_000_001, 10_000_000, 1.5, '600000']) {
+    const r = await s.api('/api/notes', { method: 'POST', body: { envelope: { ...sealed.envelope, iter }, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' } });
+    assert.equal(r.status, 400, String(iter));
+  }
+  const ok = await s.api('/api/notes', { method: 'POST', body: { envelope: { ...sealed.envelope, iter: 1_000_000 }, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' } });
+  assert.equal(ok.status, 201);
+});

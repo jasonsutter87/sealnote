@@ -18,6 +18,10 @@
 
 export const VERSION = 1;
 export const PBKDF2_ITERATIONS = 600_000;
+// The band a note's iteration count must fall in. Anyone can store a note, so a
+// reader's browser refuses anything outside it before spending time on it.
+export const MIN_ITERATIONS = 100_000;
+export const MAX_ITERATIONS = 1_000_000;
 const AAD = new TextEncoder().encode('sealnote v1');
 
 const subtle = globalThis.crypto.subtle;
@@ -109,7 +113,7 @@ export async function newManageKey() {
 export async function open(envelope, linkKeyB64u, password) {
   if (!envelope || envelope.v !== VERSION || envelope.kdf !== 'pbkdf2-sha256') throw new Error('unsupported note format');
   const iter = envelope.iter;
-  if (!Number.isInteger(iter) || iter < 100_000 || iter > 10_000_000) throw new Error('unsupported note format');
+  if (!Number.isInteger(iter) || iter < MIN_ITERATIONS || iter > MAX_ITERATIONS) throw new Error('unsupported note format');
   const linkKey = fromB64u(linkKeyB64u);
   if (linkKey.length !== 32) throw new Error('link is incomplete');
   const salt = fromB64u(envelope.salt);
