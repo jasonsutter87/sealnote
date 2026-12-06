@@ -286,3 +286,41 @@ test('rate limits key on the address the trusted proxy reports, not one the visi
   assert.equal((await cpost('203.0.113.7', '2.2.2.2')).status, 429);
   assert.equal((await cpost('203.0.113.8', '2.2.2.2')).status, 201);
 });
+
+// Raw request so the path is sent exactly as written.
+async function rawRequest(base, method, target, { body, type = 'application/json' } = {}) {
+  const { request } = await import('node:http');
+  const u = new URL(base);
+  return new Promise((resolve, reject) => {
+    const r = request({ host: u.hostname, port: u.port, method, path: target, headers: body === undefined ? {} : { 'content-type': type } }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode));
+    });
+    r.on('error', reject);
+    r.end(body);
+  });
+}
+
+test('odd input gets a clean 400, never a 500 or a stack trace in the log (MBK-005)', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const errors = [];
+  const orig = console.error;
+  console.error = (...a) => errors.push(a);
+  t.after(() => (console.error = orig));
+  const { sealed } = await makeNote(s.api);
+  const good = { envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH };
+
+  for (const body of ['null', '5', '"x"', '[]', 'true']) {
+    for (const p of ['/api/notes', '/api/notes/AAAAAAAAAAAAAAAAAAAAAA/burn', '/api/notes/AAAAAAAAAAAAAAAAAAAAAA/edit', '/api/notes/AAAAAAAAAAAAAAAAAAAAAA/delete']) {
+      assert.equal(await rawRequest(s.base, 'POST', p, { body }), 400, `${body} to ${p}`);
+    }
+  }
+  for (const ttl of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 5, null, ['1h']]) {
+    assert.equal((await s.api('/api/notes', { method: 'POST', body: { ...good, ttl } })).status, 400, String(ttl));
+  }
+  assert.equal(await rawRequest(s.base, 'GET', '//'), 400);
+  assert.equal(await rawRequest(s.base, 'GET', '//evil.example/healthz'), 400);
+  assert.equal(await rawRequest(s.base, 'GET', '/healthz'), 200);
+  assert.deepEqual(errors, []);
+});

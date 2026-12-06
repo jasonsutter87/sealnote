@@ -43,6 +43,17 @@ const SECURITY_HEADERS = {
   'Cache-Control': 'no-store',
 };
 
+// One short line per kind of problem, at most once a minute, never a stack
+// trace: a flood of bad requests must not flood the logs.
+const lastLogged = new Map();
+function report(err, when = Date.now()) {
+  const kind = String(err?.code || err?.name || 'error') + ' ' + String(err?.message || '').slice(0, 120);
+  if (when - (lastLogged.get(kind) ?? 0) < 60_000) return;
+  if (lastLogged.size > 100) lastLogged.clear();
+  lastLogged.set(kind, when);
+  console.error(`[sealnote] ${kind}`);
+}
+
 class Limiter {
   constructor(max, windowMs) {
     this.max = max;
@@ -164,11 +175,17 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
       if (size > MAX_BODY) throw Object.assign(new Error('note too large'), { status: 413 });
       chunks.push(c);
     }
+    let body;
     try {
-      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch {
       throw Object.assign(new Error('bad JSON'), { status: 400 });
     }
+    // null, numbers, strings and arrays are valid JSON but never a valid request.
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw Object.assign(new Error('expected a JSON object'), { status: 400 });
+    }
+    return body;
   }
 
   async function serveFile(res, file, type) {
@@ -180,8 +197,15 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   }
 
   async function handle(req, res) {
-    const url = new URL(req.url, 'http://x');
-    const p = url.pathname;
+    // Only plain absolute paths. "//host/x" would otherwise parse as a host.
+    const target = String(req.url || '');
+    if (!target.startsWith('/') || target.startsWith('//')) return send(res, 400, { error: 'bad request' });
+    let p;
+    try {
+      p = new URL(target, 'http://x').pathname;
+    } catch {
+      return send(res, 400, { error: 'bad request' });
+    }
     const ip = clientIp(req);
 
     if (req.method === 'GET' && STATIC[p]) return serveFile(res, ...STATIC[p]);
@@ -192,7 +216,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     if (req.method === 'POST' && p === '/api/notes') {
       if (!createLimit.take(ip)) return send(res, 429, { error: 'too many notes, try again later' });
       const body = await readJson(req);
-      const ttl = TTLS[body.ttl];
+      const ttl = typeof body.ttl === 'string' && Object.hasOwn(TTLS, body.ttl) ? TTLS[body.ttl] : 0;
       if (!ttl) return send(res, 400, { error: 'ttl must be one of ' + Object.keys(TTLS).join(', ') });
       if (!validEnvelope(body.envelope)) return send(res, 400, { error: 'invalid envelope' });
       if (!isKey(body.proofHash)) return send(res, 400, { error: 'invalid proofHash' });
@@ -248,7 +272,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       if (!res.headersSent) send(res, err.status || 500, { error: err.status ? err.message : 'server error' });
-      if (!err.status) console.error(err);
+      if (!err.status) report(err);
     });
   });
   server.on('close', () => {
