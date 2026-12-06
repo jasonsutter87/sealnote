@@ -12,6 +12,7 @@ Your browser seals the note before it leaves. The server only ever stores scramb
 
 - **Self-destruct** after the first open (on by default) and **expiry** after 1 hour, 1 day or 7 days.
 - **Edit or delete** later through your private manage link. Edits keep the same link and password.
+- **Gone means gone.** Expired, burned and deleted notes are overwritten with zeros in the database file, not just unlinked. A sweep runs every minute and at startup.
 - **Zero runtime dependencies.** Node 22 and one SQLite file. Small enough to read in one sitting.
 
 ## Run it
@@ -43,7 +44,7 @@ secrets.example.com {
 | `SEALNOTE_DATA` | `./data` (`/data` in Docker) | folder for the SQLite file |
 | `TRUST_PROXY` | off | set `1` behind a proxy so rate limits see real client IPs |
 
-Backups are optional: the database holds only ciphertext that expires within 7 days.
+Backups are optional and best skipped: the database holds only ciphertext that expires within 7 days, and a backup would keep notes the app has erased.
 
 ## How it works
 

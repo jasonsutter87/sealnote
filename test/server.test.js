@@ -200,3 +200,50 @@ test('old databases get the manage_hash column', async (t) => {
   t.after(s.close);
   assert.equal((await makeNote(s.api)).res.status, 201);
 });
+
+// Reads the raw database files and looks for a note's ciphertext bytes.
+async function bytesOnDisk(file, needle) {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const hay = ['', '-wal', '-shm'].filter((x) => existsSync(file + x)).map((x) => readFileSync(file + x));
+  return hay.some((buf) => buf.includes(needle));
+}
+
+async function tmpDb() {
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  return mkdtempSync(tmpdir() + '/sealnote-') + '/notes.db';
+}
+
+for (const how of ['expiry', 'burn', 'delete']) {
+  test(`after ${how}, the ciphertext is erased from the database files`, async (t) => {
+    const file = await tmpDb();
+    const s = await boot({ dbPath: file });
+    t.after(s.close);
+    const { body, sealed } = await makeNote(s.api, { ttl: '1h' });
+    const needle = sealed.envelope.ct.slice(0, 40);
+    assert.equal(await bytesOnDisk(file, needle), true, 'sanity: stored before removal');
+
+    if (how === 'expiry') {
+      s.tick(3600_000 + 1);
+      s.app.purge();
+    } else if (how === 'burn') {
+      const { proof } = await open(sealed.envelope, sealed.linkKey, 'pw');
+      assert.equal((await s.api(`/api/notes/${body.id}/burn`, { method: 'POST', body: { proof } })).status, 204);
+    } else {
+      assert.equal((await s.api(`/api/notes/${body.id}/delete`, { method: 'POST', body: { manageKey: MANAGE.manageKey } })).status, 204);
+    }
+    assert.equal(await bytesOnDisk(file, needle), false);
+  });
+}
+
+test('notes that expired while the server was down are erased at startup', async () => {
+  const file = await tmpDb();
+  const first = await boot({ dbPath: file });
+  const { sealed } = await makeNote(first.api, { ttl: '1h' });
+  await first.close();
+  const needle = sealed.envelope.ct.slice(0, 40);
+  const { createApp } = await import('../server.js');
+  const later = createApp({ dbPath: file, now: () => 1_700_000_000_000 + 2 * 3600_000 });
+  assert.equal(await bytesOnDisk(file, needle), false);
+  await new Promise((r) => later.close(r));
+});

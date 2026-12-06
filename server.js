@@ -92,6 +92,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   const db = new DatabaseSync(dbPath);
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA secure_delete = ON; -- deleted rows are overwritten with zeros, not just unlinked
     CREATE TABLE IF NOT EXISTS notes (
       id          TEXT PRIMARY KEY,
       envelope    TEXT NOT NULL,
@@ -119,11 +120,19 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   const readLimit = new Limiter(limits.read ?? 120, 60_000);
   const authLimit = new Limiter(limits.auth ?? 30, 10 * 60_000); // burn, edit, delete
 
+  // Erase for real: drop the rows, then fold the WAL (which still holds old
+  // page copies) back into the main file and truncate it to zero bytes.
+  const scrub = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  const erase = (id) => {
+    q.del.run(id);
+    scrub();
+  };
+
   const purge = () => {
-    q.purge.run(now());
+    if (q.purge.run(now()).changes > 0) scrub();
     createLimit.sweep(); readLimit.sweep(); authLimit.sweep();
   };
-  const timer = setInterval(purge, 60_000);
+  const timer = setInterval(purge, Number(process.env.SEALNOTE_SWEEP_MS) || 60_000);
   timer.unref();
 
   const clientIp = (req) =>
@@ -204,14 +213,14 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
         if (action === 'burn') {
           // The reader proves they decrypted it; only then can they destroy it.
           if (!secretMatches(body.proof, row.proof_hash)) return send(res, 403, { error: 'proof rejected' });
-          q.del.run(id);
+          erase(id);
           return send(res, 204);
         }
 
         // edit and delete need the sender's manage key.
         if (!secretMatches(body.manageKey, row.manage_hash)) return send(res, 403, { error: 'manage key rejected' });
         if (action === 'delete') {
-          q.del.run(id);
+          erase(id);
           return send(res, 204);
         }
         if (!validEnvelope(body.envelope)) return send(res, 400, { error: 'invalid envelope' });
@@ -236,6 +245,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     db.close();
   });
   server.purge = purge;
+  purge(); // clear anything that expired while the server was down
   return server;
 }
 
