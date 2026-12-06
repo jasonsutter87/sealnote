@@ -50,7 +50,7 @@ pw.addEventListener('input', () => {
 });
 
 // What the server accepts, with room for the encryption overhead.
-const MAX_NOTE_BYTES = 150_000;
+const MAX_NOTE_BYTES = 64_000;
 
 $('seal').addEventListener('click', async () => {
   setError('compose-error');

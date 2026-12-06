@@ -16,7 +16,8 @@ const PUBLIC = path.join(ROOT, 'public');
 
 export const TTLS = { '1h': 3600, '1d': 86400, '7d': 604800 };
 const MAX_BODY = 256 * 1024; // bytes of JSON
-const MAX_CT = 200 * 1024; // chars of base64url ciphertext (~150 KB of note)
+const MAX_CT = 86_000; // chars of base64url ciphertext (~64 KB of note; a big .env is ~10 KB)
+const ROW_OVERHEAD = 400; // bytes counted per note on top of the envelope: ids, hashes, index, page slack
 const B64U = /^[A-Za-z0-9_-]+$/;
 const ID_RE = /^[A-Za-z0-9_-]{22}$/;
 
@@ -196,7 +197,7 @@ function validEnvelope(e) {
   );
 }
 
-export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustProxy = false, trustedPeers = null, maxStorageBytes = 256 * 1024 * 1024, limits = {} } = {}) {
+export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustProxy = false, trustedPeers = null, maxStorageBytes = 256 * 1024 * 1024, maxBucketBytes = Math.floor(maxStorageBytes / 16), reserve = 0.2, limits = {} } = {}) {
   const peers = trustedPeers ? peerMatcher(trustedPeers) : null;
   const db = new DatabaseSync(dbPath);
   db.exec(`
@@ -223,13 +224,44 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     get: db.prepare('SELECT * FROM notes WHERE id = ? AND expires_at > ?'),
     del: db.prepare('DELETE FROM notes WHERE id = ?'),
     purge: db.prepare('DELETE FROM notes WHERE expires_at <= ?'),
+    expired: db.prepare('SELECT id FROM notes WHERE expires_at <= ?'),
   };
 
   // Total size of all stored envelopes, kept as a running count. Creates are
   // refused once it would pass the cap, so nobody can fill the disk.
-  const countStored = () => db.prepare('SELECT COALESCE(SUM(length(envelope)), 0) AS n FROM notes').get().n;
+  const countStored = () => db.prepare('SELECT COALESCE(SUM(length(envelope) + ?), 0) AS n FROM notes').get(ROW_OVERHEAD).n;
   let storedBytes = countStored();
   const FULL = { error: 'this sealnote server is full right now, try again later' };
+  const SHARE_FULL = { error: 'too many notes are stored from your network right now. Wait for some to expire, or delete one you no longer need.' };
+
+  // One network must not be able to fill the whole cap and lock everyone else
+  // out for days. Each network (an IPv6 /48, or one IPv4 address) may hold a
+  // share of it, and the last part of the cap is kept for networks that hold
+  // nothing yet. This is remembered in memory only, so the database never
+  // records who made a note; after a restart old notes simply count for nobody.
+  const owner = new Map(); // note id -> { bucket, cost }
+  const held = new Map(); // bucket -> bytes held
+  const track = (id, bucket, cost) => {
+    owner.set(id, { bucket, cost });
+    held.set(bucket, (held.get(bucket) || 0) + cost);
+  };
+  const untrack = (id) => {
+    const o = owner.get(id);
+    if (!o) return;
+    owner.delete(id);
+    const left = held.get(o.bucket) - o.cost;
+    if (left > 0) held.set(o.bucket, left);
+    else held.delete(o.bucket);
+  };
+  // null when the note may be stored, otherwise the refusal to send.
+  const refusal = (bucket, newCost, oldCost = 0) => {
+    const mine = held.get(bucket) || 0;
+    if (mine - oldCost + newCost > maxBucketBytes) return SHARE_FULL;
+    const total = storedBytes - oldCost + newCost;
+    if (total > maxStorageBytes) return FULL;
+    if (mine - oldCost > 0 && total > maxStorageBytes * (1 - reserve)) return FULL;
+    return null;
+  };
 
   // Creates are counted twice: per /64 (one household) and, ten times looser,
   // per /48 (a whole delegation, so hopping between /64s inside it doesn't help).
@@ -257,7 +289,8 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   };
   const erase = (row) => {
     q.del.run(row.id);
-    storedBytes -= row.envelope.length;
+    storedBytes -= row.envelope.length + ROW_OVERHEAD;
+    untrack(row.id);
     scrub();
   };
 
@@ -265,7 +298,9 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   // would otherwise crash the process, and again on every restart.
   const purge = () => {
     try {
+      const expired = q.expired.all(now());
       if (q.purge.run(now()).changes > 0) {
+        for (const { id } of expired) untrack(id);
         storedBytes = countStored();
         scrub();
       }
@@ -359,11 +394,14 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
       if (!isKey(body.proofHash)) return send(res, 400, { error: 'invalid proofHash' });
       if (!isKey(body.manageHash)) return send(res, 400, { error: 'invalid manageHash' });
       const stored = cleanEnvelope(body.envelope);
-      if (storedBytes + stored.length > maxStorageBytes) return send(res, 507, FULL);
+      const cost = stored.length + ROW_OVERHEAD;
+      const no = refusal(ip48, cost);
+      if (no) return send(res, 507, no);
       const id = randomBytes(16).toString('base64url');
       const t = now();
       q.insert.run(id, stored, body.proofHash, body.manageHash, body.burn === false ? 0 : 1, t, t + ttl * 1000);
-      storedBytes += stored.length;
+      storedBytes += cost;
+      track(id, ip48, cost);
       return send(res, 201, { id, expiresAt: t + ttl * 1000 });
     }
 
@@ -399,9 +437,20 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
         if (!validEnvelope(body.envelope)) return send(res, 400, { error: 'invalid envelope' });
         if (!isKey(body.proofHash)) return send(res, 400, { error: 'invalid proofHash' });
         const stored = cleanEnvelope(body.envelope);
-        if (storedBytes - row.envelope.length + stored.length > maxStorageBytes) return send(res, 507, FULL);
+        const was = owner.get(id);
+        const oldCost = row.envelope.length + ROW_OVERHEAD;
+        const cost = stored.length + ROW_OVERHEAD;
+        // Only growth can be refused: shrinking or same-size edits always fit.
+        if (cost > oldCost) {
+          const no = was ? refusal(was.bucket, cost, was.cost) : storedBytes - oldCost + cost > maxStorageBytes ? FULL : null;
+          if (no) return send(res, 507, no);
+        }
         q.update.run(stored, body.proofHash, id);
-        storedBytes += stored.length - row.envelope.length;
+        storedBytes += cost - oldCost;
+        if (was) {
+          untrack(id);
+          track(id, was.bucket, cost);
+        }
         scrub(); // the old ciphertext is still in the WAL until it is folded in and truncated
         return send(res, 200, { id, expiresAt: row.expires_at });
       }
@@ -445,13 +494,27 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   const trustedPeers = (process.env.TRUSTED_PEERS || '').split(',').map((x) => x.trim()).filter(Boolean);
-  const capMb = Number(process.env.SEALNOTE_MAX_STORAGE_MB ?? 256);
-  if (!(capMb > 0)) {
-    console.error(`sealnote: SEALNOTE_MAX_STORAGE_MB must be a positive number, not "${process.env.SEALNOTE_MAX_STORAGE_MB}"`);
+  if (trustedPeers.length && !trustProxy) {
+    console.error('sealnote: TRUSTED_PEERS is set but TRUST_PROXY is not, so it has no effect. Set TRUST_PROXY to 1 or cloudflare.');
+  }
+  try {
+    peerMatcher(trustedPeers);
+  } catch (err) {
+    console.error(`sealnote: ${err.message}`);
     process.exit(1);
   }
+  const mb = (name, fallback) => {
+    const n = Number(process.env[name] ?? fallback);
+    if (!(n > 0)) {
+      console.error(`sealnote: ${name} must be a positive number, not "${process.env[name]}"`);
+      process.exit(1);
+    }
+    return Math.floor(n * 1024 * 1024);
+  };
+  const maxStorageBytes = mb('SEALNOTE_MAX_STORAGE_MB', 256);
   const app = createApp({
-    maxStorageBytes: Math.floor(capMb * 1024 * 1024),
+    maxStorageBytes,
+    maxBucketBytes: mb('SEALNOTE_MAX_SHARE_MB', maxStorageBytes / 16 / 1024 / 1024),
     dbPath: path.join(dataDir, 'sealnote.db'),
     trustProxy,
     trustedPeers: trustedPeers.length ? trustedPeers : null,

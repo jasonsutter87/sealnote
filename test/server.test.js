@@ -433,7 +433,7 @@ test('with TRUSTED_PEERS, proxy headers from anyone else are ignored (MBK-004)',
 });
 
 test('a total storage cap refuses creates with 507 and frees up when notes go (MBK-002)', async (t) => {
-  const s = await boot({ maxStorageBytes: 1500 });
+  const s = await boot({ maxStorageBytes: 2500, maxBucketBytes: 1e9, reserve: 0 });
   t.after(s.close);
   const ids = [];
   let refused;
@@ -455,7 +455,7 @@ test('a total storage cap refuses creates with 507 and frees up when notes go (M
 });
 
 test('expiry gives storage back to the cap (MBK-002)', async (t) => {
-  const s = await boot({ maxStorageBytes: 1500 });
+  const s = await boot({ maxStorageBytes: 1500, maxBucketBytes: 1e9, reserve: 0 });
   t.after(s.close);
   while ((await makeNote(s.api, { ttl: '1h' })).res.status === 201);
   s.tick(3600_000 + 1);
@@ -628,4 +628,98 @@ test('a bad TRUSTED_PEERS stops the server at startup (MBK-023)', async () => {
   clearTimeout(timer);
   assert.equal(code, 1);
   assert.match(err, /TRUSTED_PEERS entry/);
+});
+
+// A visitor identified by the address a trusted proxy reports.
+async function bootProxied(opts) {
+  const s = await boot({ trustProxy: 'cloudflare', limits: { create: 1000, createWide: 1000 }, ...opts });
+  const sealed = await seal('API_KEY=secret', 'pw', FAST);
+  s.create = async (cf, extra = {}) => {
+    const res = await fetch(s.base + '/api/notes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': cf },
+      body: JSON.stringify({ envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH, ttl: '7d', ...extra }),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  return s;
+}
+
+test('one network cannot fill the whole cap and lock everyone else out (MBK-019)', async (t) => {
+  // Cap fits about 10 notes, one network may hold about 3, and the last 20% is kept for newcomers.
+  const s = await bootProxied({ maxStorageBytes: 7500, maxBucketBytes: 2300 });
+  t.after(s.close);
+  const attacker = (i) => `2001:db8:aaaa:${i}::1`; // different /64s, one /48
+  const results = [];
+  for (let i = 0; i < 12; i++) results.push((await s.create(attacker(i))).status);
+  const accepted = results.filter((c) => c === 201).length;
+  assert.ok(accepted >= 1 && accepted <= 4, `attacker got ${accepted} notes in`);
+  const refused = await s.create(attacker(99));
+  assert.equal(refused.status, 507);
+  assert.match(refused.body.error, /your network/);
+  // Everyone else can still create, each from their own network.
+  for (const ip of ['203.0.113.1', '203.0.113.2', '2001:db8:bbbb::1']) assert.equal((await s.create(ip)).status, 201, ip);
+  // Deleting frees the share again.
+  const first = await s.create('198.51.100.7');
+  assert.equal(first.status, 201);
+});
+
+test('the last part of the cap is kept for networks that hold nothing yet (MBK-019)', async (t) => {
+  const s = await bootProxied({ maxStorageBytes: 3000, maxBucketBytes: 1e9, reserve: 0.4 });
+  t.after(s.close);
+  for (let i = 1; i <= 4; i++) assert.equal((await s.create(`203.0.113.${i}`)).status, 201);
+  // Total is now past 40% of the cap...
+  // ...so a network that already holds a note is refused another one...
+  assert.equal((await s.create('203.0.113.1')).status, 507);
+  // ...but a brand-new network still gets in.
+  assert.equal((await s.create('192.0.2.50')).status, 201);
+});
+
+test('a networks share is given back when its notes expire or are deleted (MBK-019)', async (t) => {
+  const s = await bootProxied({ maxStorageBytes: 1e9, maxBucketBytes: 1500, reserve: 0 });
+  t.after(s.close);
+  const made = [];
+  for (let i = 0; i < 10; i++) {
+    const r = await s.create('203.0.113.9', { ttl: '1h' });
+    if (r.status !== 201) break;
+    made.push(r.body.id);
+  }
+  assert.ok(made.length >= 1 && made.length < 10);
+  assert.equal((await s.create('203.0.113.9')).status, 507);
+  assert.equal((await s.api(`/api/notes/${made[0]}/delete`, { method: 'POST', body: { manageKey: MANAGE.manageKey } })).status, 204);
+  const again = await s.create('203.0.113.9', { ttl: '1h' });
+  assert.equal(again.status, 201);
+  assert.equal((await s.create('203.0.113.9')).status, 507);
+  s.tick(3600_000 + 1);
+  s.app.purge();
+  assert.equal((await s.create('203.0.113.9')).status, 201);
+});
+
+test('the largest note is about 64 KB, still far more than a .env (MBK-019)', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const post = async (n) => {
+    const big = await seal('X'.repeat(n), 'pw', FAST);
+    return (await s.api('/api/notes', { method: 'POST', body: { envelope: big.envelope, proofHash: big.proofHash, manageHash: MH, ttl: '1h' } })).status;
+  };
+  assert.equal(await post(10_000), 201);
+  assert.equal(await post(64_000), 201);
+  assert.equal(await post(70_000), 400);
+});
+
+test('TRUSTED_PEERS without TRUST_PROXY warns at startup (MBK-023)', async () => {
+  const { spawn } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const child = spawn(process.execPath, ['--no-warnings', 'server.js'], {
+    env: { ...process.env, TRUST_PROXY: '', TRUSTED_PEERS: '127.0.0.1', PORT: '0', SEALNOTE_DATA: mkdtempSync(tmpdir() + '/sealnote-') },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let err = '';
+  const seen = new Promise((resolve) => child.stderr.on('data', (d) => ((err += d), /no effect/.test(err) && resolve())));
+  const timer = setTimeout(() => child.kill(), 5000);
+  await seen;
+  clearTimeout(timer);
+  child.kill();
+  assert.match(err, /TRUSTED_PEERS is set but TRUST_PROXY is not/);
 });

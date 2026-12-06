@@ -40,6 +40,8 @@ Rate limits are per visitor. Behind a proxy, sealnote can only see the visitor's
 | Through Caddy, nginx, Traefik or another reverse proxy you run | `1` |
 | Through Cloudflare, or a Cloudflare Tunnel | `cloudflare` |
 
+> **Behind a proxy or tunnel you MUST set `TRUST_PROXY`.** If you leave it unset behind Caddy, nginx, Traefik or a Cloudflare Tunnel, every visitor looks like the proxy: the whole site then shares one allowance of 30 new notes per 10 minutes, and it will look like an outage. Set `TRUST_PROXY=1` or `TRUST_PROXY=cloudflare` as in the table, and check with two different visitors.
+
 **Never set it to anything but unset unless only that proxy can reach the port.** With `1` or `cloudflare`, the address comes from a header, and anyone who can connect to the port directly can write that header and slip past every rate limit. That is why compose publishes the port on `127.0.0.1` only. Don't change that to `0.0.0.0` or run `docker run -p 8787:8787`, and keep your firewall closed on 8787.
 
 Two safety nets:
@@ -68,7 +70,8 @@ No `npm install` is needed to run it: there are no runtime dependencies. (`npm i
 | `SEALNOTE_DATA` | `./data` (`/data` in Docker) | Folder for `sealnote.db` |
 | `TRUST_PROXY` | off | Behind a reverse proxy, so rate limits see each visitor's real IP instead of the proxy's. `1` (or `true`) reads the last `X-Forwarded-For` entry (the one your proxy added). `cloudflare` reads `CF-Connecting-IP`. Any other value stops the server at startup. Read [which value you need](#which-trust_proxy-value-do-i-need) first. |
 | `TRUSTED_PEERS` | empty | Comma-separated addresses or CIDR ranges your proxy connects from. When set, `TRUST_PROXY` headers are believed only from those addresses. |
-| `SEALNOTE_MAX_STORAGE_MB` | `256` | Most data the server will hold, counting every stored note. When it is full, new notes are refused with "this sealnote server is full right now" until notes expire or are opened. Reading, opening, editing and deleting keep working. |
+| `SEALNOTE_MAX_STORAGE_MB` | `256` | About how much note data the server will hold (each note counts its size plus a small fixed overhead). When it is full, new notes are refused with "this sealnote server is full right now" until notes expire or are opened. Reading, opening and deleting keep working, and so do edits that don't make a note bigger. Budget the disk at about twice this number, since SQLite files carry extra pages. |
+| `SEALNOTE_MAX_SHARE_MB` | one sixteenth of the cap (16 with the default) | How much one network (an IPv6 /48, or one IPv4 address) may have stored at once. Stops one source filling the cap. The last 20% of the cap is kept for networks that have nothing stored yet. Remembered in memory only, so a restart forgets who owns what. |
 | `SEALNOTE_SWEEP_MS` | `60000` | How often expired notes are erased, in milliseconds |
 
 ## Abuse and limits
@@ -76,9 +79,11 @@ No `npm install` is needed to run it: there are no runtime dependencies. (`npm i
 sealnote is anonymous: anyone who can reach a public instance can seal a note. The limits that keep one visitor from filling it up:
 
 - 30 new notes per 10 minutes per visitor, and 300 per 10 minutes for a whole IPv6 /48 delegation. IPv6 visitors are counted per /64 block first, so switching addresses inside one home connection doesn't help. Someone with many separate networks, a botnet or a pool of proxies can still get past per-address limits, which is why the storage limits below exist.
-- A note is at most about 150 KB.
-- The `SEALNOTE_MAX_STORAGE_MB` cap above, for everyone together.
-- Wrong secrets on open, edit and delete are limited per visitor. Right ones never are, so nobody can use up your readers' allowance by sending junk.
+- A note is at most about 64 KB (a large `.env` is around 10 KB).
+- No one network can hold more than `SEALNOTE_MAX_SHARE_MB` of notes at once, so one visitor can't use up the whole cap.
+- The `SEALNOTE_MAX_STORAGE_MB` cap above, for everyone together. A determined attacker with many networks can still fill it and make a public instance refuse new notes for as long as their notes live (up to 7 days). Existing notes stay safe and readable. If that matters to you, keep note creation private (see below).
+- Edits are limited to 10 per minute per note.
+- Wrong secrets on open and delete are limited per visitor. Right ones never are for opening and deleting, so nobody can use up your readers' allowance by sending junk.
 
 If your instance is only for clients, put it behind something that keeps strangers out (a VPN, Cloudflare Access, or basic auth on the create page).
 
