@@ -15,7 +15,7 @@ test('round trip: right password opens the note', async () => {
 test('envelope holds no plaintext, password or link key', async () => {
   const { envelope, linkKey } = await seal(ENV, 'correct horse', FAST);
   const json = JSON.stringify(envelope);
-  assert.ok(!json.includes('sk_live'));
+  assert.ok(!json.includes('sk_test_abc123'));
   assert.ok(!json.includes('correct horse'));
   assert.ok(!json.includes(linkKey));
 });
