@@ -103,8 +103,9 @@ test('sender edits through the manage link; reader gets the new text with the sa
   await expect(b.locator('#plain')).toHaveText('STRIPE_KEY=sk_test_rotated');
 
   // It burned, so the manage page now says it's gone.
-  await m.reload();
-  await expect(m.locator('#gone')).toBeVisible();
+  const m2 = await browser.newPage();
+  await m2.goto(manage);
+  await expect(m2.locator('#gone')).toBeVisible();
 });
 
 test('sender deletes through the manage link (two presses); reader link dies', async ({ page, browser }) => {
@@ -189,4 +190,136 @@ test('mobile layout: one column at 375px, nothing wider than the screen', async 
   expect(p.y).toBeGreaterThan(w.y + w.height - 1);
   const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(scrollW).toBeLessThanOrEqual(375);
+});
+
+async function openWith(browser, link, password) {
+  const b = await browser.newPage();
+  await b.goto(link);
+  await b.fill('#password', password);
+  return b;
+}
+
+test('a burn that fails once is retried and the reader sees it deleted (MBK-001)', async ({ page, browser }) => {
+  const { link, password } = await sealNote(page);
+  const b = await openWith(browser, link, password);
+  let calls = 0;
+  await b.route('**/burn', (route) => (++calls === 1 ? route.fulfill({ status: 500, body: '{}' }) : route.continue()));
+  await b.click('#open');
+  await expect(b.locator('#plain')).toHaveText(SECRET);
+  await expect(b.locator('#burned')).toBeVisible();
+  await expect(b.locator('#burn-failed')).toBeHidden();
+  expect(calls).toBe(2);
+  const later = await browser.newPage();
+  await later.goto(link);
+  await expect(later.locator('#gone')).toBeVisible();
+});
+
+test('a burn that keeps failing is never shown as deleted; the reader is told and can retry (MBK-001)', async ({ page, browser }) => {
+  const { link, password } = await sealNote(page);
+  const b = await openWith(browser, link, password);
+  await b.route('**/burn', (route) => route.fulfill({ status: 429, headers: { 'retry-after': '1' }, body: '{}' }));
+  await b.click('#open');
+  await expect(b.locator('#plain')).toHaveText(SECRET);
+  await expect(b.locator('#burn-failed')).toBeVisible({ timeout: 15_000 });
+  await expect(b.locator('#burn-failed')).toContainText('still there');
+  await expect(b.locator('#burned')).toBeHidden();
+  await expect(b.locator('#delete-now')).toBeVisible();
+  // The note really is still on the server.
+  expect((await b.request.get(new URL(link).pathname.replace('/n/', '/api/notes/'))).status()).toBe(200);
+
+  await b.unroute('**/burn');
+  await b.click('#delete-now');
+  await expect(b.locator('#burned')).toBeVisible();
+  await expect(b.locator('#burn-failed')).toBeHidden();
+  expect((await b.request.get(new URL(link).pathname.replace('/n/', '/api/notes/'))).status()).toBe(404);
+});
+
+test('if the sender edits while the reader has the page open, the reader gets the new text and it still burns (MBK-001)', async ({ page, browser }) => {
+  const { link, password, manage } = await sealNote(page);
+  const b = await openWith(browser, link, password);
+  // Pause the reader's burn until the sender has edited.
+  const m = await browser.newPage();
+  await m.goto(manage);
+  await m.click('#start-edit');
+  await m.fill('#password', password);
+  await m.click('#open');
+  await m.fill('#note', 'STRIPE_KEY=sk_test_rotated');
+  let release;
+  const held = new Promise((r) => (release = r));
+  await b.route('**/burn', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await b.click('#open');
+  await expect(b.locator('#plain')).toHaveText(SECRET);
+  await m.click('#save');
+  await expect(m.locator('#saved')).toBeVisible();
+  release();
+  await expect(b.locator('#plain')).toHaveText('STRIPE_KEY=sk_test_rotated', { timeout: 15_000 });
+  await expect(b.locator('#burned')).toBeVisible();
+  await expect(b.locator('#meta')).toContainText('updated');
+});
+
+test('the manage page removes its keys from the address bar but keeps working (MBK-010)', async ({ page, browser }) => {
+  const { manage, password } = await sealNote(page);
+  const m = await browser.newPage();
+  await m.goto(manage);
+  await expect(m.locator('#manage')).toBeVisible();
+  expect(new URL(m.url()).hash).toBe('');
+  expect(await m.evaluate(() => history.length)).toBeGreaterThan(0);
+  // Still functional: unlock and edit with the keys held in memory.
+  await m.click('#start-edit');
+  await m.fill('#password', password);
+  await m.click('#open');
+  await expect(m.locator('#note')).toHaveValue(SECRET);
+  await m.fill('#note', 'A=1');
+  await m.click('#save');
+  await expect(m.locator('#saved')).toBeVisible();
+  // A reload loses the keys and says so, rather than failing oddly.
+  await m.reload();
+  await expect(m.locator('#bad-link')).toBeVisible();
+});
+
+test('a link with stray characters on the end gets a friendly message (MBK-018)', async ({ page, browser }) => {
+  const { link, password } = await sealNote(page);
+  const b = await browser.newPage();
+  await b.goto(link + '.');
+  await b.fill('#password', password);
+  await b.click('#open');
+  await expect(b.locator('#open-error')).toContainText('cut off');
+  await expect(b.locator('#open-error')).not.toContainText('base64');
+});
+
+test('a note that is too big is refused before sealing, with a clear message (MBK-012)', async ({ page }) => {
+  await page.goto('/');
+  await page.fill('#note', 'A'.repeat(160_000));
+  await page.fill('#password', 'long-enough-pw');
+  await page.click('#seal');
+  await expect(page.locator('#compose-error')).toContainText('too big');
+  await expect(page.locator('#done')).toBeHidden();
+});
+
+test('the reader page reminds people the note is written by the sender, before and after opening (MBK-009)', async ({ page, browser }) => {
+  const { link, password } = await sealNote(page);
+  const b = await browser.newPage();
+  await b.goto(link);
+  await expect(b.locator('#trust-note')).toBeVisible();
+  await expect(b.locator('#trust-note')).toContainText('never asks you to log in, pay');
+  await b.fill('#password', password);
+  await b.click('#open');
+  await expect(b.locator('#plain')).toHaveText(SECRET);
+  await expect(b.locator('#trust-note')).toBeVisible();
+});
+
+test('an edit that is too big says so in plain words before saving (MBK-032)', async ({ page, browser }) => {
+  const { manage, password } = await sealNote(page);
+  const m = await browser.newPage();
+  await m.goto(manage);
+  await m.click('#start-edit');
+  await m.fill('#password', password);
+  await m.click('#open');
+  await m.fill('#note', 'A'.repeat(70_000));
+  await m.click('#save');
+  await expect(m.locator('#save-error')).toContainText('too big');
+  await expect(m.locator('#save-error')).not.toContainText('server said');
 });

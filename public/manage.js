@@ -3,6 +3,9 @@ import { $, show, setError, when, setGutter, countKeys, plural } from './ui.js';
 
 const id = location.pathname.split('/').pop();
 const [linkKey = '', manageKey = ''] = location.hash.slice(1).split('.');
+// The keys now live only in this page's memory, not in the address bar, browser
+// history or a screenshot of the tab. (The reader page does the same.)
+if (location.hash) history.replaceState(null, '', location.pathname);
 const api = (action, body) =>
   fetch(`/api/notes/${encodeURIComponent(id)}/${action}`, {
     method: 'POST',
@@ -10,6 +13,9 @@ const api = (action, body) =>
     body: JSON.stringify({ manageKey, ...body }),
   });
 
+const KEY_43 = /^[A-Za-z0-9_-]{43}$/;
+// Same limit as the create page; the server refuses anything bigger.
+const MAX_NOTE_BYTES = 64_000;
 let note = null;
 let password = '';
 
@@ -27,7 +33,7 @@ function editorMeta() {
 }
 
 async function load() {
-  if (linkKey.length !== 43 || manageKey.length !== 43) {
+  if (!KEY_43.test(linkKey) || !KEY_43.test(manageKey)) {
     return solo('bad-link');
   }
   const res = await fetch(`/api/notes/${encodeURIComponent(id)}`);
@@ -93,6 +99,9 @@ $('save').addEventListener('click', async () => {
   setError('save-error');
   show('saved', false);
   if (!$('note').value) return setError('save-error', 'The note is empty. To remove it, use Delete instead.');
+  if (new TextEncoder().encode($('note').value).length > MAX_NOTE_BYTES) {
+    return setError('save-error', `That's too big. A note can be up to ${MAX_NOTE_BYTES / 1000} KB. Cut some out and save again.`);
+  }
   const btn = $('save');
   btn.disabled = true;
   btn.textContent = 'Saving…';
@@ -100,7 +109,7 @@ $('save').addEventListener('click', async () => {
     const resealed = await seal($('note').value, password, { linkKey });
     const res = await api('edit', { envelope: resealed.envelope, proofHash: resealed.proofHash });
     if (res.status === 404) return gone();
-    if (!res.ok) throw new Error(res.status === 403 ? 'this manage link is not valid for this note' : `server said ${res.status}`);
+    if (!res.ok) throw new Error(res.status === 403 ? 'this manage link is not valid for this note' : res.status === 429 ? 'too many saves in a row, wait a minute and try again' : `server said ${res.status}`);
     note.envelope = resealed.envelope;
     show('saved');
   } catch (err) {

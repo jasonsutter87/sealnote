@@ -8,9 +8,17 @@ services:
     ports:
       - "127.0.0.1:8787:8787"
     environment:
-      TRUST_PROXY: "1" # behind a proxy that sets X-Forwarded-For; use "cloudflare" behind Cloudflare
+      # Off unless you set it. Set TRUST_PROXY=1 (Caddy, nginx, Traefik) or
+      # TRUST_PROXY=cloudflare (Cloudflare Tunnel) in your shell or .env file, and
+      # only when nothing but that proxy can reach this port. See docs/self-hosting.md.
+      TRUST_PROXY: "${TRUST_PROXY:-}"
+      TRUSTED_PEERS: "${TRUSTED_PEERS:-}"
+
     volumes:
       - sealnote-data:/data
+    init: true
+    mem_limit: 256m
+    pids_limit: 100
     read_only: true
     tmpfs:
       - /tmp

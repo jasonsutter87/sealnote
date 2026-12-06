@@ -90,3 +90,20 @@ test('manage keys are random and hash to what the server stores', async () => {
   assert.notEqual(a.manageKey, b.manageKey);
   assert.equal(await sha256B64u(fromB64u(a.manageKey)), a.manageHash);
 });
+
+test('open refuses a hostile iteration count before running the key derivation (MBK-008)', async () => {
+  const { envelope, linkKey } = await seal('x', 'pw', { iterations: 100_000 });
+  const started = Date.now();
+  for (const iter of [10_000_000, 1_000_001, 99_999]) {
+    await assert.rejects(open({ ...envelope, iter }, linkKey, 'pw'), /unsupported note format/);
+  }
+  assert.ok(Date.now() - started < 1000, 'refused without deriving');
+});
+
+test('a mangled link key is reported as an incomplete link (MBK-018)', async () => {
+  const { envelope, linkKey } = await seal('x', 'pw', { iterations: 100_000 });
+  for (const bad of [linkKey + '.', linkKey + ')', linkKey.slice(0, -1), 'not a key!', '']) {
+    await assert.rejects(open(envelope, bad, 'pw'), /link is incomplete/, JSON.stringify(bad));
+    if (bad) await assert.rejects(seal('y', 'pw', { iterations: 100_000, linkKey: bad }), /link is incomplete/);
+  }
+});

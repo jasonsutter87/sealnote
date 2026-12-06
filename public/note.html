@@ -56,6 +56,7 @@
       <section id="opened" aria-labelledby="opened-title" hidden>
         <h1 id="opened-title">Opened</h1>
         <p class="warn" id="burned" hidden>This note is now deleted from the server. This tab holds the only copy.</p>
+        <p class="error" id="burn-failed" role="alert" hidden>We couldn't delete this note from the server. It is still there, and anyone with the link and the password can open it until it expires. Press the button below to try again. If it keeps failing, tell the sender.</p>
         <button type="button" class="primary block big" data-copy="plain">Copy</button>
         <button type="button" id="download" class="block">Download as .env</button>
         <hr class="divider">
@@ -63,6 +64,8 @@
         <p class="hint" id="deleted" hidden>Deleted from the server.</p>
         <p class="hint">Done with it? Close this tab.</p>
       </section>
+
+      <p class="hint" id="trust-note">Anyone can make a sealnote. Whoever sent you this link wrote it, not sealnote. If you didn't expect it, close the tab. sealnote never asks you to log in, pay, or run a command.</p>
     </aside>
   </main>
 
