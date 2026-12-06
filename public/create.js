@@ -1,4 +1,4 @@
-import { seal } from './crypto.js';
+import { seal, newManageKey } from './crypto.js';
 import { $, show, setError, wireCopyButtons, when } from './ui.js';
 
 // Unambiguous characters only (no 0/O, 1/l/I), grouped so it can be read aloud.
@@ -50,15 +50,17 @@ $('seal').addEventListener('click', async () => {
   btn.textContent = 'Sealing…';
   try {
     const { envelope, linkKey, proofHash } = await seal(note.value, pw.value);
+    const { manageKey, manageHash } = await newManageKey();
     const res = await fetch('/api/notes', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ envelope, proofHash, ttl: $('ttl').value, burn: $('burn').checked }),
+      body: JSON.stringify({ envelope, proofHash, manageHash, ttl: $('ttl').value, burn: $('burn').checked }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `server said ${res.status}`);
     $('link').value = `${location.origin}/n/${body.id}#${linkKey}`;
     $('pw-out').value = pw.value;
+    $('manage-link').value = `${location.origin}/m/${body.id}#${linkKey}.${manageKey}`;
     $('done-meta').textContent =
       `Expires ${when(body.expiresAt)}` + ($('burn').checked ? ', or as soon as it is opened.' : '.');
     // Drop the plaintext from the page now that it's sealed.
@@ -79,6 +81,7 @@ $('seal').addEventListener('click', async () => {
 $('again').addEventListener('click', () => {
   $('link').value = '';
   $('pw-out').value = '';
+  $('manage-link').value = '';
   show('done', false);
   show('compose');
   note.focus();

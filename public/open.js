@@ -4,6 +4,7 @@ import { $, show, setError, wireCopyButtons, when } from './ui.js';
 const id = location.pathname.split('/').pop();
 const linkKey = location.hash.slice(1);
 let note = null;
+let proof = null;
 
 async function load() {
   try {
@@ -39,21 +40,17 @@ async function unlock() {
   btn.disabled = true;
   btn.textContent = 'Opening…';
   try {
-    const { plaintext, proof } = await open(note.envelope, linkKey, pw);
+    const opened = await open(note.envelope, linkKey, pw);
+    const plaintext = opened.plaintext;
+    proof = opened.proof;
     $('plain').textContent = plaintext;
     $('password').value = '';
     // Take the key out of the address bar and history.
     history.replaceState(null, '', location.pathname);
     show('sealed', false);
     show('opened');
-    if (note.burn) {
-      const res = await fetch(`/api/notes/${encodeURIComponent(id)}/burn`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ proof }),
-      });
-      show('burned', res.ok);
-    }
+    if (note.burn) show('burned', await burn());
+    else show('delete-now');
   } catch (err) {
     setError('open-error', err.message === 'wrong password' ? "That password didn't work. Check it and try again." : err.message);
     $('password').select();
@@ -62,6 +59,23 @@ async function unlock() {
     btn.textContent = 'Open';
   }
 }
+
+// Burning needs the proof that only a successful decrypt produces.
+async function burn() {
+  const res = await fetch(`/api/notes/${encodeURIComponent(id)}/burn`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ proof }),
+  });
+  return res.ok || res.status === 404;
+}
+
+$('delete-now').addEventListener('click', async () => {
+  if (await burn()) {
+    show('delete-now', false);
+    show('deleted');
+  }
+});
 
 $('open').addEventListener('click', unlock);
 $('password').addEventListener('keydown', (e) => e.key === 'Enter' && unlock());

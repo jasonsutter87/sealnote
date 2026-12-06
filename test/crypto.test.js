@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seal, open, toB64u, fromB64u, sha256B64u } from '../public/crypto.js';
+import { seal, open, toB64u, fromB64u, sha256B64u, newManageKey } from '../public/crypto.js';
 
 // Low iteration count keeps tests fast; the real default is checked separately.
 const FAST = { iterations: 100_000 };
@@ -74,4 +74,19 @@ test('default uses 600k PBKDF2 iterations and unicode survives', async () => {
   const { envelope, linkKey } = await seal('clé = 🔑', 'pässword');
   assert.equal(envelope.iter, 600_000);
   assert.equal((await open(envelope, linkKey, 'pässword')).plaintext, 'clé = 🔑');
+});
+
+test('reseal with the same link key: old link + same password opens the new text', async () => {
+  const first = await seal('A=1', 'pw', FAST);
+  const second = await seal('A=2', 'pw', { ...FAST, linkKey: first.linkKey });
+  assert.equal(second.linkKey, first.linkKey);
+  assert.notEqual(second.envelope.salt, first.envelope.salt);
+  assert.equal((await open(second.envelope, first.linkKey, 'pw')).plaintext, 'A=2');
+});
+
+test('manage keys are random and hash to what the server stores', async () => {
+  const a = await newManageKey();
+  const b = await newManageKey();
+  assert.notEqual(a.manageKey, b.manageKey);
+  assert.equal(await sha256B64u(fromB64u(a.manageKey)), a.manageHash);
 });

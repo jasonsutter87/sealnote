@@ -73,10 +73,12 @@ export async function sha256B64u(bytes) {
  * @returns {{ envelope: object, linkKey: string, proofHash: string }}
  *   envelope goes to the server, linkKey goes in the URL fragment only.
  */
-export async function seal(plaintext, password, { iterations = PBKDF2_ITERATIONS } = {}) {
+export async function seal(plaintext, password, { iterations = PBKDF2_ITERATIONS, linkKey: reuse } = {}) {
   if (typeof plaintext !== 'string' || plaintext.length === 0) throw new Error('note is empty');
   if (typeof password !== 'string' || password.length === 0) throw new Error('password is required');
-  const linkKey = rand(32);
+  // Editing reseals under the same link key so the reader's link keeps working.
+  const linkKey = reuse ? fromB64u(reuse) : rand(32);
+  if (linkKey.length !== 32) throw new Error('link is incomplete');
   const salt = rand(16);
   const iv = rand(12);
   const { encKey, proof } = await deriveKeys(password, linkKey, salt, iterations);
@@ -88,6 +90,16 @@ export async function seal(plaintext, password, { iterations = PBKDF2_ITERATIONS
     linkKey: toB64u(linkKey),
     proofHash: await sha256B64u(proof),
   };
+}
+
+/**
+ * A manage key lets the sender edit or delete their note. It is random and
+ * separate from the note's keys; the server stores only its SHA-256.
+ * @returns {{ manageKey: string, manageHash: string }}
+ */
+export async function newManageKey() {
+  const k = rand(32);
+  return { manageKey: toB64u(k), manageHash: await sha256B64u(k) };
 }
 
 /**

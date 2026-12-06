@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server.js';
-import { seal, open } from '../public/crypto.js';
+import { seal, open, newManageKey } from '../public/crypto.js';
 
 const FAST = { iterations: 100_000 };
+const MANAGE = await newManageKey();
+const MH = MANAGE.manageHash;
 
 async function boot(opts = {}) {
   let clock = 1_700_000_000_000;
@@ -21,7 +23,7 @@ async function boot(opts = {}) {
 
 async function makeNote(api, extra = {}) {
   const sealed = await seal('API_KEY=secret', 'pw', FAST);
-  const res = await api('/api/notes', { method: 'POST', body: { envelope: sealed.envelope, proofHash: sealed.proofHash, ttl: '1d', ...extra } });
+  const res = await api('/api/notes', { method: 'POST', body: { envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH, ttl: '1d', ...extra } });
   return { res, sealed, body: res.status === 201 ? await res.json() : await res.json().catch(() => null) };
 }
 
@@ -58,7 +60,7 @@ test('notes expire', async (t) => {
   const s = await boot();
   t.after(s.close);
   const { sealed } = await makeNote(s.api);
-  const r = await s.api('/api/notes', { method: 'POST', body: { envelope: sealed.envelope, proofHash: sealed.proofHash, ttl: '1h' } });
+  const r = await s.api('/api/notes', { method: 'POST', body: { envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' } });
   const { id } = await r.json();
   assert.equal((await s.api(`/api/notes/${id}`)).status, 200);
   s.tick(3600_000 + 1);
@@ -79,12 +81,12 @@ test('rejects bad input', async (t) => {
   t.after(s.close);
   const { sealed } = await makeNote(s.api);
   const post = (body) => s.api('/api/notes', { method: 'POST', body });
-  assert.equal((await post({ envelope: sealed.envelope, proofHash: sealed.proofHash, ttl: '99y' })).status, 400);
-  assert.equal((await post({ envelope: { ...sealed.envelope, iter: 5 }, proofHash: sealed.proofHash, ttl: '1h' })).status, 400);
-  assert.equal((await post({ envelope: { ...sealed.envelope, ct: '<script>' }, proofHash: sealed.proofHash, ttl: '1h' })).status, 400);
+  assert.equal((await post({ envelope: sealed.envelope, proofHash: sealed.proofHash, manageHash: MH, ttl: '99y' })).status, 400);
+  assert.equal((await post({ envelope: { ...sealed.envelope, iter: 5 }, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' })).status, 400);
+  assert.equal((await post({ envelope: { ...sealed.envelope, ct: '<script>' }, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' })).status, 400);
   assert.equal((await post({ envelope: sealed.envelope, proofHash: 'nope', ttl: '1h' })).status, 400);
   const huge = { ...sealed.envelope, ct: 'A'.repeat(300 * 1024) };
-  assert.equal((await post({ envelope: huge, proofHash: sealed.proofHash, ttl: '1h' })).status, 413);
+  assert.equal((await post({ envelope: huge, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' })).status, 413);
   const notJson = await fetch(s.base + '/api/notes', { method: 'POST', body: 'x', headers: { 'content-type': 'text/plain' } });
   assert.equal(notJson.status, 415);
   assert.equal((await s.api('/api/notes/../../etc')).status, 404);
@@ -97,7 +99,7 @@ test('extra envelope fields are not stored', async (t) => {
   const { sealed } = await makeNote(s.api);
   const r = await s.api('/api/notes', {
     method: 'POST',
-    body: { envelope: { ...sealed.envelope, evil: '<img onerror=x>' }, proofHash: sealed.proofHash, ttl: '1h' },
+    body: { envelope: { ...sealed.envelope, evil: '<img onerror=x>' }, proofHash: sealed.proofHash, manageHash: MH, ttl: '1h' },
   });
   const { id } = await r.json();
   const got = await (await s.api(`/api/notes/${id}`)).json();
@@ -126,4 +128,75 @@ test('pages and security headers', async (t) => {
   assert.match(note.headers.get('content-type'), /text\/html/);
   assert.equal((await fetch(s.base + '/n/../server.js')).status, 404);
   assert.equal((await fetch(s.base + '/server.js')).status, 404);
+});
+
+test('sender can edit with the manage key; reader link and password still work', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { body, sealed } = await makeNote(s.api, { burn: false });
+  const resealed = await seal('API_KEY=rotated', 'pw', { ...FAST, linkKey: sealed.linkKey });
+  const edit = (manageKey) =>
+    s.api(`/api/notes/${body.id}/edit`, { method: 'POST', body: { manageKey, envelope: resealed.envelope, proofHash: resealed.proofHash } });
+
+  // Reader-side secrets and fakes can't edit.
+  assert.equal((await edit(sealed.linkKey)).status, 403);
+  assert.equal((await edit('x')).status, 403);
+  assert.equal((await edit(undefined)).status, 403);
+
+  const ok = await edit(MANAGE.manageKey);
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).expiresAt, body.expiresAt); // edit doesn't extend life
+
+  const got = await (await s.api(`/api/notes/${body.id}`)).json();
+  const { plaintext, proof } = await open(got.envelope, sealed.linkKey, 'pw');
+  assert.equal(plaintext, 'API_KEY=rotated');
+  // The new proof works for burn; the old one no longer does.
+  const oldProof = (await open(sealed.envelope, sealed.linkKey, 'pw')).proof;
+  assert.equal((await s.api(`/api/notes/${body.id}/burn`, { method: 'POST', body: { proof: oldProof } })).status, 403);
+  assert.equal((await s.api(`/api/notes/${body.id}/burn`, { method: 'POST', body: { proof } })).status, 204);
+});
+
+test('edit rejects a bad envelope', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { body, sealed } = await makeNote(s.api);
+  const r = await s.api(`/api/notes/${body.id}/edit`, {
+    method: 'POST',
+    body: { manageKey: MANAGE.manageKey, envelope: { ...sealed.envelope, iter: 1 }, proofHash: sealed.proofHash },
+  });
+  assert.equal(r.status, 400);
+});
+
+test('sender can delete with the manage key; nobody else can', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const { body, sealed } = await makeNote(s.api);
+  const del = (manageKey) => s.api(`/api/notes/${body.id}/delete`, { method: 'POST', body: { manageKey } });
+  assert.equal((await del(sealed.linkKey)).status, 403);
+  assert.equal((await del(sealed.proofHash)).status, 403);
+  assert.equal((await s.api(`/api/notes/${body.id}`)).status, 200);
+  assert.equal((await del(MANAGE.manageKey)).status, 204);
+  assert.equal((await s.api(`/api/notes/${body.id}`)).status, 404);
+  assert.equal((await del(MANAGE.manageKey)).status, 404);
+});
+
+test('create requires a manage hash', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const sealed = await seal('x', 'pw', FAST);
+  const r = await s.api('/api/notes', { method: 'POST', body: { envelope: sealed.envelope, proofHash: sealed.proofHash, ttl: '1h' } });
+  assert.equal(r.status, 400);
+});
+
+test('old databases get the manage_hash column', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const file = mkdtempSync(tmpdir() + '/sealnote-') + '/old.db';
+  const old = new DatabaseSync(file);
+  old.exec('CREATE TABLE notes (id TEXT PRIMARY KEY, envelope TEXT NOT NULL, proof_hash TEXT NOT NULL, burn INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)');
+  old.close();
+  const s = await boot({ dbPath: file });
+  t.after(s.close);
+  assert.equal((await makeNote(s.api)).res.status, 201);
 });

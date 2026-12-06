@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>sealnote: manage your note</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="brand">
+      <span class="seal" aria-hidden="true"></span>
+      <div>
+        <h1>sealnote</h1>
+        <p class="tag">Manage a note you sent. This page is only for you.</p>
+      </div>
+    </header>
+
+    <section id="loading" class="card"><p>Checking the note…</p></section>
+
+    <section id="gone" class="card" hidden>
+      <h2>This note is gone</h2>
+      <p>It was opened (and destroyed), it expired, or it was deleted. Nothing is left on the server.</p>
+      <a class="button-link" href="/">Seal a new note</a>
+    </section>
+
+    <section id="bad-link" class="card" hidden>
+      <h2>This manage link is incomplete</h2>
+      <p>The part after # is missing or cut off. Copy the whole manage link from when you sealed the note.</p>
+    </section>
+
+    <section id="manage" class="card" hidden>
+      <h2>Your note is still waiting</h2>
+      <div class="status">
+        <span id="expires"></span>
+        <span id="burn-state" class="hint"></span>
+      </div>
+      <div class="row">
+        <button type="button" id="start-edit" class="ghost">Edit it</button>
+        <button type="button" id="delete" class="danger">Delete it now</button>
+      </div>
+      <p class="hint" id="confirm-delete" hidden>Press again to delete. The link you sent will stop working.</p>
+      <p class="error" id="manage-error" role="alert" hidden></p>
+    </section>
+
+    <section id="unlock" class="card" hidden>
+      <h2>Edit: type the note's password</h2>
+      <p class="hint">Editing happens in this browser. The reader's link and password stay the same.</p>
+      <div class="row">
+        <input id="password" type="password" autocomplete="off" spellcheck="false" aria-label="Password">
+        <button type="button" id="open" class="primary">Unlock</button>
+      </div>
+      <p class="error" id="unlock-error" role="alert" hidden></p>
+    </section>
+
+    <section id="editor" class="card" hidden>
+      <label for="note">Note</label>
+      <textarea id="note" rows="12" spellcheck="false" autocomplete="off"></textarea>
+      <div class="row">
+        <button type="button" id="save" class="primary">Save changes</button>
+        <button type="button" id="cancel" class="ghost">Cancel</button>
+      </div>
+      <p class="hint" id="saved" role="status" hidden>Saved. The same link and password now open the new text.</p>
+      <p class="error" id="save-error" role="alert" hidden></p>
+    </section>
+
+    <footer class="foot">Your manage key never leaves this browser except as proof to edit or delete. The server stores only its hash.</footer>
+  </main>
+  <script type="module" src="/manage.js"></script>
+</body>
+</html>

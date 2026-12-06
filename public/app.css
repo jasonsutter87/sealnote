@@ -39,6 +39,10 @@ button:disabled { opacity: .6; cursor: progress; }
 .primary:hover:not(:disabled) { filter: brightness(1.08); }
 .ghost { background: transparent; color: var(--ink); }
 .ghost:hover { border-color: var(--muted); }
+.danger { background: transparent; color: #ff8b7a; border-color: #6b2f27; }
+.danger:hover { background: #2a1512; }
+.keep { border-top: 1px dashed var(--line); padding-top: 16px; margin: 8px 0 12px; }
+.status { display: grid; gap: 4px; margin-bottom: 8px; }
 .hint { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
 .warn-text { color: var(--gold); }
 .warn { color: var(--gold); background: #2b2312; border: 1px solid #5a4719; border-radius: 8px; padding: 10px 12px; }
@@ -49,3 +53,4 @@ pre { margin: 0 0 16px; padding: 12px; border-radius: 8px; border: 1px solid var
 .cipher { max-height: 140px; overflow: auto; color: #6f7b91; }
 .plain { max-height: 420px; overflow: auto; border-color: #2f5c48; }
 .foot { color: var(--muted); font-size: 13px; text-align: center; margin-top: 28px; }
+.button-link { display: inline-block; margin-top: 8px; color: var(--gold); }

@@ -12,7 +12,9 @@ async function sealNote(page, { burn = true } = {}) {
   await expect(page.locator('#done')).toBeVisible();
   const link = await page.inputValue('#link');
   expect(link).toMatch(/\/n\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{43}$/);
-  return { link, password };
+  const manage = await page.inputValue('#manage-link');
+  expect(manage).toMatch(/\/m\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
+  return { link, password, manage };
 }
 
 test('A seals, C sees only ciphertext, B opens, note burns', async ({ page, browser }) => {
@@ -76,4 +78,64 @@ test('no CSP violations or console errors', async ({ page }) => {
   page.on('pageerror', (e) => errors.push(e.message));
   await sealNote(page);
   expect(errors).toEqual([]);
+});
+
+test('sender edits through the manage link; reader gets the new text with the same link', async ({ page, browser }) => {
+  const { link, password, manage } = await sealNote(page);
+  const m = await browser.newPage();
+  await m.goto(manage);
+  await expect(m.locator('#burn-state')).toContainText('destroyed the first time');
+  await m.click('#start-edit');
+  await m.fill('#password', 'wrong');
+  await m.click('#open');
+  await expect(m.locator('#unlock-error')).toBeVisible();
+  await m.fill('#password', password);
+  await m.click('#open');
+  await expect(m.locator('#note')).toHaveValue(SECRET);
+  await m.fill('#note', 'STRIPE_KEY=sk_test_rotated');
+  await m.click('#save');
+  await expect(m.locator('#saved')).toBeVisible();
+
+  const b = await browser.newPage();
+  await b.goto(link);
+  await b.fill('#password', password);
+  await b.click('#open');
+  await expect(b.locator('#plain')).toHaveText('STRIPE_KEY=sk_test_rotated');
+
+  // It burned, so the manage page now says it's gone.
+  await m.reload();
+  await expect(m.locator('#gone')).toBeVisible();
+});
+
+test('sender deletes through the manage link (two presses); reader link dies', async ({ page, browser }) => {
+  const { link, manage } = await sealNote(page);
+  const m = await browser.newPage();
+  await m.goto(manage);
+  await m.click('#delete');
+  await expect(m.locator('#confirm-delete')).toBeVisible();
+  await m.click('#delete');
+  await expect(m.locator('#gone')).toBeVisible();
+  const b = await browser.newPage();
+  await b.goto(link);
+  await expect(b.locator('#gone')).toBeVisible();
+});
+
+test('a cut-off manage link is refused', async ({ page, browser }) => {
+  const { manage } = await sealNote(page);
+  const m = await browser.newPage();
+  await m.goto(manage.split('.').slice(0, -1).join('.'));
+  await expect(m.locator('#bad-link')).toBeVisible();
+});
+
+test('reader can delete a reusable note after opening it', async ({ page, browser }) => {
+  const { link, password } = await sealNote(page, { burn: false });
+  const b = await browser.newPage();
+  await b.goto(link);
+  await b.fill('#password', password);
+  await b.click('#open');
+  await b.click('#delete-now');
+  await expect(b.locator('#deleted')).toBeVisible();
+  const again = await browser.newPage();
+  await again.goto(link);
+  await expect(again.locator('#gone')).toBeVisible();
 });

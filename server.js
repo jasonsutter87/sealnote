@@ -25,6 +25,7 @@ const STATIC = {
   '/create.js': ['create.js', 'text/javascript; charset=utf-8'],
   '/open.js': ['open.js', 'text/javascript; charset=utf-8'],
   '/ui.js': ['ui.js', 'text/javascript; charset=utf-8'],
+  '/manage.js': ['manage.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
 };
 
@@ -64,6 +65,18 @@ function sha256(str) {
   return createHash('sha256').update(str).digest();
 }
 
+const isKey = (x) => typeof x === 'string' && x.length === 43 && B64U.test(x);
+
+// Does SHA-256 of the presented secret match the stored hash? Constant time.
+function secretMatches(secretB64u, storedHashB64u) {
+  if (!isKey(secretB64u) || !isKey(storedHashB64u)) return false;
+  const given = sha256(Buffer.from(secretB64u, 'base64url'));
+  const stored = Buffer.from(storedHashB64u, 'base64url');
+  return stored.length === given.length && timingSafeEqual(given, stored);
+}
+
+const cleanEnvelope = ({ v, kdf, iter, salt, iv, ct }) => JSON.stringify({ v, kdf, iter, salt, iv, ct });
+
 function validEnvelope(e) {
   return (
     e && typeof e === 'object' &&
@@ -83,14 +96,20 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
       id          TEXT PRIMARY KEY,
       envelope    TEXT NOT NULL,
       proof_hash  TEXT NOT NULL,
+      manage_hash TEXT,
       burn        INTEGER NOT NULL,
       created_at  INTEGER NOT NULL,
       expires_at  INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS notes_expires ON notes (expires_at);
   `);
+  // Databases from before edit/delete existed lack manage_hash.
+  if (!db.prepare('PRAGMA table_info(notes)').all().some((c) => c.name === 'manage_hash')) {
+    db.exec('ALTER TABLE notes ADD COLUMN manage_hash TEXT');
+  }
   const q = {
-    insert: db.prepare('INSERT INTO notes (id, envelope, proof_hash, burn, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'),
+    insert: db.prepare('INSERT INTO notes (id, envelope, proof_hash, manage_hash, burn, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+    update: db.prepare('UPDATE notes SET envelope = ?, proof_hash = ? WHERE id = ?'),
     get: db.prepare('SELECT * FROM notes WHERE id = ? AND expires_at > ?'),
     del: db.prepare('DELETE FROM notes WHERE id = ?'),
     purge: db.prepare('DELETE FROM notes WHERE expires_at <= ?'),
@@ -98,11 +117,11 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
 
   const createLimit = new Limiter(limits.create ?? 30, 10 * 60_000);
   const readLimit = new Limiter(limits.read ?? 120, 60_000);
-  const burnLimit = new Limiter(limits.burn ?? 30, 10 * 60_000);
+  const authLimit = new Limiter(limits.auth ?? 30, 10 * 60_000); // burn, edit, delete
 
   const purge = () => {
     q.purge.run(now());
-    createLimit.sweep(); readLimit.sweep(); burnLimit.sweep();
+    createLimit.sweep(); readLimit.sweep(); authLimit.sweep();
   };
   const timer = setInterval(purge, 60_000);
   timer.unref();
@@ -147,6 +166,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
 
     if (req.method === 'GET' && STATIC[p]) return serveFile(res, ...STATIC[p]);
     if (req.method === 'GET' && /^\/n\/[A-Za-z0-9_-]{22}$/.test(p)) return serveFile(res, 'note.html', 'text/html; charset=utf-8');
+    if (req.method === 'GET' && /^\/m\/[A-Za-z0-9_-]{22}$/.test(p)) return serveFile(res, 'manage.html', 'text/html; charset=utf-8');
     if (req.method === 'GET' && p === '/healthz') return send(res, 200, { ok: true });
 
     if (req.method === 'POST' && p === '/api/notes') {
@@ -155,39 +175,49 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
       const ttl = TTLS[body.ttl];
       if (!ttl) return send(res, 400, { error: 'ttl must be one of ' + Object.keys(TTLS).join(', ') });
       if (!validEnvelope(body.envelope)) return send(res, 400, { error: 'invalid envelope' });
-      if (typeof body.proofHash !== 'string' || !B64U.test(body.proofHash) || body.proofHash.length !== 43)
-        return send(res, 400, { error: 'invalid proofHash' });
+      if (!isKey(body.proofHash)) return send(res, 400, { error: 'invalid proofHash' });
+      if (!isKey(body.manageHash)) return send(res, 400, { error: 'invalid manageHash' });
       const id = randomBytes(16).toString('base64url');
       const t = now();
-      const { v, kdf, iter, salt, iv, ct } = body.envelope;
-      q.insert.run(id, JSON.stringify({ v, kdf, iter, salt, iv, ct }), body.proofHash, body.burn === false ? 0 : 1, t, t + ttl * 1000);
+      q.insert.run(id, cleanEnvelope(body.envelope), body.proofHash, body.manageHash, body.burn === false ? 0 : 1, t, t + ttl * 1000);
       return send(res, 201, { id, expiresAt: t + ttl * 1000 });
     }
 
-    const m = p.match(/^\/api\/notes\/([^/]+)(\/burn)?$/);
+    const m = p.match(/^\/api\/notes\/([^/]+)(?:\/(burn|edit|delete))?$/);
     if (m) {
-      const [, id, burnPath] = m;
+      const [, id, action] = m;
       if (!ID_RE.test(id)) return send(res, 404, { error: 'note not found' });
 
-      if (req.method === 'GET' && !burnPath) {
+      if (req.method === 'GET' && !action) {
         if (!readLimit.take(ip)) return send(res, 429, { error: 'slow down' });
         const row = q.get.get(id, now());
         if (!row) return send(res, 404, { error: 'note not found' });
         return send(res, 200, { envelope: JSON.parse(row.envelope), burn: !!row.burn, expiresAt: row.expires_at });
       }
 
-      if (req.method === 'POST' && burnPath) {
-        if (!burnLimit.take(ip)) return send(res, 429, { error: 'slow down' });
+      if (req.method === 'POST' && action) {
+        if (!authLimit.take(ip)) return send(res, 429, { error: 'slow down' });
         const body = await readJson(req);
-        if (typeof body.proof !== 'string' || !B64U.test(body.proof) || body.proof.length !== 43)
-          return send(res, 403, { error: 'proof rejected' });
         const row = q.get.get(id, now());
         if (!row) return send(res, 404, { error: 'note not found' });
-        const given = sha256(Buffer.from(body.proof, 'base64url'));
-        const stored = Buffer.from(row.proof_hash, 'base64url');
-        if (stored.length !== given.length || !timingSafeEqual(given, stored)) return send(res, 403, { error: 'proof rejected' });
-        q.del.run(id);
-        return send(res, 204);
+
+        if (action === 'burn') {
+          // The reader proves they decrypted it; only then can they destroy it.
+          if (!secretMatches(body.proof, row.proof_hash)) return send(res, 403, { error: 'proof rejected' });
+          q.del.run(id);
+          return send(res, 204);
+        }
+
+        // edit and delete need the sender's manage key.
+        if (!secretMatches(body.manageKey, row.manage_hash)) return send(res, 403, { error: 'manage key rejected' });
+        if (action === 'delete') {
+          q.del.run(id);
+          return send(res, 204);
+        }
+        if (!validEnvelope(body.envelope)) return send(res, 400, { error: 'invalid envelope' });
+        if (!isKey(body.proofHash)) return send(res, 400, { error: 'invalid proofHash' });
+        q.update.run(cleanEnvelope(body.envelope), body.proofHash, id);
+        return send(res, 200, { id, expiresAt: row.expires_at });
       }
       return send(res, 405, { error: 'method not allowed' });
     }
