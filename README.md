@@ -56,13 +56,18 @@ Keep the **manage link** for yourself. It lets you edit the note (the link you s
 
 ## Running your own
 
-sealnote is one small Node program with no dependencies and one SQLite file. It runs anywhere Docker runs:
+sealnote is one small Node program with no dependencies and one SQLite file. There's a ready-made image for amd64 and arm64 (including Raspberry Pi):
 
 ```sh
-docker compose up -d
+docker run -d --name sealnote --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 -v sealnote-data:/data \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  ghcr.io/jasonsutter87/sealnote:latest
 ```
 
-Put it behind HTTPS (a three-line Caddy config is included) and it's ready. Full guide: **[Self-hosting](docs/self-hosting.md)**.
+Or with Compose, using [`compose.example.yml`](compose.example.yml). Then put it behind HTTPS (a three-line Caddy config is included) and it's ready. Full guide: **[Self-hosting](docs/self-hosting.md)**.
+
+**Try it first:** a demo runs at [sealnote.ztas.io](https://sealnote.ztas.io). For anything real, run your own: then you don't have to trust anyone's server but yours.
 
 ## Documentation
 
