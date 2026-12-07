@@ -152,6 +152,8 @@ The note is encrypted with AES-256-GCM, using a random 12-byte IV and `sealnote 
 | `burn` | destroy after first open, yes or no |
 | `created_at`, `expires_at` | times |
 
+Separately, the server keeps daily usage totals (a date, a kind of event such as "sealed" or "read", and a number), so whoever runs it can see whether it's used. They hold no addresses and no note ids. See [Usage counts](self-hosting.md#usage-counts).
+
 ### API
 
 | Request | Needs | Does |
