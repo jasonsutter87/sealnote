@@ -119,8 +119,8 @@ a.button-link { color: var(--gold); }
   .window { height: auto; min-height: 0; }
   .editor { grid-template-columns: 1fr; }
   .gutter { display: none; }
-  .editor textarea { min-height: 260px; white-space: pre-wrap; word-break: break-all; }
-  .code { white-space: pre-wrap; word-break: break-all; max-height: 60vh; }
+  .editor textarea { min-height: 260px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .code { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; }
   .panel { position: static; }
   .window.stamped::after { width: 52px; height: 52px; right: 14px; bottom: 14px; }
   .foot { padding: 0 16px 20px; }
