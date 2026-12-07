@@ -323,3 +323,44 @@ test('an edit that is too big says so in plain words before saving (MBK-032)', a
   await expect(m.locator('#save-error')).toContainText('too big');
   await expect(m.locator('#save-error')).not.toContainText('server said');
 });
+
+test('a plain note downloads as .txt; a .env-style note downloads as .env', async ({ page, browser }) => {
+  // The .env case: the shared SECRET has KEY=value lines.
+  const env = await sealNote(page);
+  const b = await browser.newPage();
+  await b.goto(env.link);
+  await b.fill('#password', env.password);
+  await b.click('#open');
+  await expect(b.locator('#download')).toHaveText('Download as .env');
+  const [envFile] = await Promise.all([b.waitForEvent('download'), b.click('#download')]);
+  expect(envFile.suggestedFilename()).toBe('sealnote.env'); // not env.txt: a leading dot gets renamed
+
+  // A plain message: no .env talk anywhere.
+  await page.goto('/');
+  await page.fill('#note', 'The Wi-Fi password is correct horse battery staple');
+  await page.click('#gen-pw');
+  const password = await page.inputValue('#password');
+  await page.click('#seal');
+  await expect(page.locator('#done')).toBeVisible();
+  const link = await page.inputValue('#link');
+  const r = await browser.newPage();
+  await r.goto(link);
+  await r.fill('#password', password);
+  await r.click('#open');
+  await expect(r.locator('#download')).toHaveText('Download as .txt');
+  await expect(r.locator('#file')).toHaveText('note');
+  const [txt] = await Promise.all([r.waitForEvent('download'), r.click('#download')]);
+  expect(txt.suggestedFilename()).toBe('note.txt');
+});
+
+test('the terms page loads cleanly and the header links reach it and the source', async ({ page }) => {
+  const errors = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  await expect(page.locator('.top .links a[href="https://github.com/jasonsutter87/sealnote"]')).toBeVisible();
+  await page.click('.top .links a[href="/terms"]');
+  await expect(page).toHaveURL(/\/terms$/);
+  await expect(page.locator('h1')).toHaveText('Terms and privacy');
+  expect(errors).toEqual([]);
+});

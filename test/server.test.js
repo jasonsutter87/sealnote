@@ -743,3 +743,20 @@ test('dot segments and encoded slashes in the path get a 400 (MBK-030)', async (
   assert.equal(await rawRequest(s.base, 'GET', '/healthz?x=/../'), 200);
   assert.equal(await rawRequest(s.base, 'GET', '/n/AAAAAAAAAAAAAAAAAAAAAA'), 200);
 });
+
+test('the terms page is served with the same security headers, and every page links to it and to the source', async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const terms = await fetch(s.base + '/terms');
+  assert.equal(terms.status, 200);
+  assert.match(terms.headers.get('content-type'), /text\/html/);
+  assert.match(terms.headers.get('content-security-policy'), /default-src 'none'/);
+  const body = await terms.text();
+  assert.match(body, /<h1>Terms and privacy<\/h1>/);
+  assert.doesNotMatch(body, /<script|style=/); // nothing inline, CSP stays strict
+  for (const page of ['/', '/n/AAAAAAAAAAAAAAAAAAAAAA', '/m/AAAAAAAAAAAAAAAAAAAAAA']) {
+    const html = await (await fetch(s.base + page)).text();
+    assert.match(html, /href="\/terms"/, `${page} links to the terms`);
+    assert.match(html, /href="https:\/\/github\.com\/jasonsutter87\/sealnote"/, `${page} links to the source`);
+  }
+});
