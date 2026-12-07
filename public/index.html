@@ -11,7 +11,8 @@
 <body>
   <header class="top">
     <a href="/"><span class="seal" aria-hidden="true"></span><b>sealnote</b></a>
-    <span class="tag">Send a secret without Slack</span>
+    <span class="tag">Send something private. Read once, then gone.</span>
+    <nav class="links" aria-label="About sealnote"><a href="/terms">Terms</a><a href="https://github.com/jasonsutter87/sealnote" rel="noopener">Open source on GitHub</a></nav>
   </header>
 
   <main class="desk">
@@ -24,7 +25,7 @@
         <pre class="gutter" id="gutter" aria-hidden="true">1</pre>
         <label for="note" class="sr-only">Your secret</label>
         <textarea id="note" spellcheck="false" autocomplete="off" wrap="off"
-          placeholder="Paste a .env file, an API key, a password…"></textarea>
+          placeholder="Type or paste anything private: a password, a note, a transcript…"></textarea>
         <pre class="code cipher" id="sealed-text" hidden aria-label="Encrypted text"></pre>
       </div>
     </section>
