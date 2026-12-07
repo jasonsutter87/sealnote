@@ -1,0 +1,31 @@
+# sealnote with the published image. Copy this file anywhere and run:
+#   docker compose -f compose.example.yml up -d
+# Then put a TLS reverse proxy in front (see Caddyfile.example). Browsers only
+# allow the encryption on https:// (or localhost).
+services:
+  sealnote:
+    image: ghcr.io/jasonsutter87/sealnote:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      # Behind Caddy, nginx or Traefik: TRUST_PROXY=1. Behind a Cloudflare Tunnel:
+      # TRUST_PROXY=cloudflare. Leave it empty if nothing sits in front.
+      # Only set it when nothing but that proxy can reach this port. See docs/self-hosting.md.
+      TRUST_PROXY: "${TRUST_PROXY:-}"
+      TRUSTED_PEERS: "${TRUSTED_PEERS:-}"
+    volumes:
+      - sealnote-data:/data
+    init: true
+    mem_limit: 256m
+    pids_limit: 100
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  sealnote-data:

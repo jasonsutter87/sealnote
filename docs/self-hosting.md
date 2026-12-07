@@ -10,13 +10,30 @@ sealnote is one small Node program and one SQLite file. No other services, no ac
 
 ## Option 1: Docker (recommended)
 
+A ready-made image is published for amd64 and arm64 (Raspberry Pi, ARM servers) at `ghcr.io/jasonsutter87/sealnote`. `:latest` follows `main`, and each release also gets a version tag such as `:1.0.0`, which you can pin.
+
+**One command:**
+
+```sh
+docker run -d --name sealnote --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 -v sealnote-data:/data \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  ghcr.io/jasonsutter87/sealnote:latest
+```
+
+Behind a proxy or tunnel, add `-e TRUST_PROXY=1` or `-e TRUST_PROXY=cloudflare` (see [the table below](#which-trust_proxy-value-do-i-need)).
+
+**With Compose:** download [`compose.example.yml`](../compose.example.yml) and run `docker compose -f compose.example.yml up -d`.
+
+**Or build it yourself** from a clone, with the repo's own compose file:
+
 ```sh
 git clone https://github.com/jasonsutter87/sealnote.git
 cd sealnote
-docker compose up -d        # listens on 127.0.0.1:8787
+docker compose up -d --build        # listens on 127.0.0.1:8787
 ```
 
-The compose file already locks the container down: a read-only filesystem, all capabilities dropped, no privilege escalation, a non-root user. Notes live in the `sealnote-data` volume.
+Both compose files lock the container down: a read-only filesystem, all capabilities dropped, no privilege escalation, a non-root user, and memory and process limits. Notes live in the `sealnote-data` volume.
 
 Then put a TLS reverse proxy in front. With [Caddy](https://caddyserver.com), which gets and renews the certificate for you:
 
@@ -100,6 +117,16 @@ Then seal a test note, open it in a private window, and check that the link stop
 **Skip them for this app.** The database holds only scrambled notes that expire within 7 days, and a backup would keep copies of notes the app has erased. If your host snapshots volumes automatically, leave this volume out.
 
 ## Updating
+
+With the published image:
+
+```sh
+docker pull ghcr.io/jasonsutter87/sealnote:latest
+docker rm -f sealnote && docker run …                 # the same command as before
+docker compose -f compose.example.yml pull && docker compose -f compose.example.yml up -d   # or, with Compose
+```
+
+From a clone:
 
 ```sh
 git pull
