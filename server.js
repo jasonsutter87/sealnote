@@ -35,6 +35,10 @@ const STATIC = {
   '/mark-broken.svg': ['mark-broken.svg', 'image/svg+xml'],
 };
 
+// Page loads are counted by kind, never by address or note.
+const PAGE_EVENTS = { '/': 'view_home', '/terms': 'view_terms' };
+const KEEP_COUNTS_DAYS = 400;
+
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; " +
@@ -217,6 +221,13 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
       expires_at  INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS notes_expires ON notes (expires_at);
+    -- Usage as plain daily totals: no addresses, no note ids, nothing about who.
+    CREATE TABLE IF NOT EXISTS daily_counts (
+      day   TEXT NOT NULL,
+      event TEXT NOT NULL,
+      n     INTEGER NOT NULL,
+      PRIMARY KEY (day, event)
+    );
   `);
   // Databases from before edit/delete existed lack manage_hash.
   if (!db.prepare('PRAGMA table_info(notes)').all().some((c) => c.name === 'manage_hash')) {
@@ -281,6 +292,28 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   const editLimit = new Limiter(limits.edit ?? 10, 60_000);
   const authLimit = new Limiter(limits.auth ?? 30, 10 * 60_000);
 
+  // Usage counts. Kept in memory and written once a minute, so a page view never
+  // costs a disk write. Only the day and the kind of event are stored.
+  const tally = new Map(); // "day|event" -> n
+  const count = (event) => {
+    const key = `${new Date(now()).toISOString().slice(0, 10)}|${event}`;
+    tally.set(key, (tally.get(key) || 0) + 1);
+  };
+  const addCount = db.prepare('INSERT INTO daily_counts (day, event, n) VALUES (?, ?, ?) ON CONFLICT (day, event) DO UPDATE SET n = n + excluded.n');
+  const flushCounts = () => {
+    if (!tally.size) return;
+    try {
+      db.exec('BEGIN');
+      for (const [key, n] of tally) addCount.run(...key.split('|'), n);
+      db.prepare('DELETE FROM daily_counts WHERE day < ?').run(new Date(now() - KEEP_COUNTS_DAYS * 86_400_000).toISOString().slice(0, 10));
+      db.exec('COMMIT');
+      tally.clear();
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch {}
+      report(err); // counts stay in memory and are tried again next minute
+    }
+  };
+
   // Erase for real: drop the rows, then fold the WAL (which still holds old
   // page copies) back into the main file and truncate it to zero bytes.
   // Best effort: the rows are already gone, so a failed checkpoint is logged, not fatal.
@@ -304,7 +337,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     try {
       const expired = q.expired.all(now());
       if (q.purge.run(now()).changes > 0) {
-        for (const { id } of expired) untrack(id);
+        for (const { id } of expired) { untrack(id); count('expired'); }
         storedBytes = countStored();
         scrub();
       }
@@ -312,6 +345,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
       report(err);
     }
     createLimit.sweep(); createLimitWide.sweep(); readLimit.sweep(); authLimit.sweep(); editLimit.sweep();
+    flushCounts();
   };
   const timer = setInterval(purge, Number(process.env.SEALNOTE_SWEEP_MS) || 60_000);
   timer.unref();
@@ -387,9 +421,18 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
     const ip = ipBucket(addr);
     const ip48 = ipBucket(addr, 48);
 
-    if (req.method === 'GET' && STATIC[p]) return serveFile(res, ...STATIC[p]);
-    if (req.method === 'GET' && /^\/n\/[A-Za-z0-9_-]{22}$/.test(p)) return serveFile(res, 'note.html', 'text/html; charset=utf-8');
-    if (req.method === 'GET' && /^\/m\/[A-Za-z0-9_-]{22}$/.test(p)) return serveFile(res, 'manage.html', 'text/html; charset=utf-8');
+    if (req.method === 'GET' && STATIC[p]) {
+      if (PAGE_EVENTS[p]) count(PAGE_EVENTS[p]);
+      return serveFile(res, ...STATIC[p]);
+    }
+    if (req.method === 'GET' && /^\/n\/[A-Za-z0-9_-]{22}$/.test(p)) {
+      count('view_note');
+      return serveFile(res, 'note.html', 'text/html; charset=utf-8');
+    }
+    if (req.method === 'GET' && /^\/m\/[A-Za-z0-9_-]{22}$/.test(p)) {
+      count('view_manage');
+      return serveFile(res, 'manage.html', 'text/html; charset=utf-8');
+    }
     if (req.method === 'GET' && p === '/healthz') return send(res, 200, { ok: true });
 
     if (req.method === 'POST' && p === '/api/notes') {
@@ -412,6 +455,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
       q.insert.run(id, stored, body.proofHash, body.manageHash, body.burn === false ? 0 : 1, t, t + ttl * 1000);
       storedBytes += cost;
       track(id, ip48, cost);
+      count('sealed');
       return send(res, 201, { id, expiresAt: t + ttl * 1000 });
     }
 
@@ -441,6 +485,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
         }
         if (action !== 'edit') {
           erase(row);
+          count(action === 'burn' ? 'read' : 'deleted');
           return send(res, 204);
         }
         if (!editLimit.take(id)) return send(res, 429, { error: 'too many edits, wait a moment' }, undefined, { 'Retry-After': String(editLimit.retryAfter(id)) });
@@ -462,6 +507,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
           track(id, was.bucket, cost);
         }
         scrub(); // the old ciphertext is still in the WAL until it is folded in and truncated
+        count('edited');
         return send(res, 200, { id, expiresAt: row.expires_at });
       }
       return send(res, 405, { error: 'method not allowed' });
@@ -483,6 +529,7 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   });
   server.on('close', () => {
     clearInterval(timer);
+    flushCounts();
     db.close();
   });
   server.purge = purge;
@@ -491,8 +538,50 @@ export function createApp({ dbPath = ':memory:', now = () => Date.now(), trustPr
   return server;
 }
 
+// Daily totals for the last `days` days, newest first: [{ day, sealed, read, ... }].
+export const COUNT_EVENTS = ['view_home', 'view_note', 'view_manage', 'view_terms', 'sealed', 'read', 'edited', 'deleted', 'expired'];
+export function usageReport(db, days = 30, today = new Date()) {
+  const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'daily_counts'").get();
+  const rows = has ? db.prepare('SELECT day, event, n FROM daily_counts WHERE day > ? ORDER BY day DESC').all(new Date(today - days * 86_400_000).toISOString().slice(0, 10)) : [];
+  const byDay = new Map();
+  for (const { day, event, n } of rows) {
+    if (!byDay.has(day)) byDay.set(day, Object.fromEntries([['day', day], ...COUNT_EVENTS.map((e) => [e, 0])]));
+    if (event in byDay.get(day)) byDay.get(day)[event] = n;
+  }
+  return [...byDay.values()];
+}
+
+function printStats(dataDir, args) {
+  const days = Number(args[args.indexOf('--days') + 1]) || 30;
+  const file = path.join(dataDir, 'sealnote.db');
+  let db;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+  } catch {
+    console.error(`sealnote: no database at ${file} yet`);
+    process.exit(1);
+  }
+  const report = usageReport(db, days);
+  db.close();
+  if (args.includes('--json')) return console.log(JSON.stringify(report, null, 2));
+  const cols = [['day', 'Day'], ['view_home', 'Home'], ['view_note', 'Note pages'], ['sealed', 'Sealed'], ['read', 'Read'], ['edited', 'Edited'], ['deleted', 'Deleted'], ['expired', 'Expired'], ['view_terms', 'Terms']];
+  const total = Object.fromEntries([['day', 'Total'], ...COUNT_EVENTS.map((e) => [e, report.reduce((sum, r) => sum + r[e], 0)])]);
+  const table = [cols.map(([, h]) => h), ...[...report, total].map((r) => cols.map(([k]) => String(r[k])))];
+  const width = cols.map((_, i) => Math.max(...table.map((row) => row[i].length)));
+  console.log(`sealnote usage, last ${days} days (counts only: nothing about who)\n`);
+  table.forEach((row, i) => {
+    console.log(row.map((cell, j) => (j ? cell.padStart(width[j]) : cell.padEnd(width[j]))).join('  '));
+    if (i === 0 || i === table.length - 2) console.log(width.map((w) => '-'.repeat(w)).join('  '));
+  });
+  if (!report.length) console.log('(nothing counted yet)');
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dataDir = process.env.SEALNOTE_DATA || path.join(ROOT, 'data');
+  if (process.argv[2] === 'stats') {
+    printStats(dataDir, process.argv.slice(3));
+    process.exit(0);
+  }
   await mkdir(dataDir, { recursive: true });
   const port = Number(process.env.PORT || 8787);
   const host = process.env.HOST || '127.0.0.1';
