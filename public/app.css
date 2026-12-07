@@ -27,6 +27,19 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(-
 .seal { width: 34px; height: 34px; flex: none; background: url(/mark.svg) center / contain no-repeat; }
 .top b { font-size: 18px; letter-spacing: -0.01em; }
 .top .tag { color: var(--muted); font-size: 14px; }
+.top .links { margin-left: auto; display: flex; gap: 20px; font-size: 14px; }
+.top .links a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line); }
+.top .links a:hover { color: var(--ink); text-decoration-color: currentColor; }
+
+/* a plain reading page (terms) */
+.doc { max-width: 720px; width: 100%; margin: 0 auto; padding: 8px 40px 56px; }
+.doc h1 { font-size: 30px; line-height: 1.2; margin: 8px 0 6px; }
+.doc h2 { font-size: 19px; margin: 32px 0 6px; }
+.doc p, .doc li { color: #cdd3de; }
+.doc ul { padding-left: 22px; }
+.doc li + li { margin-top: 6px; }
+.doc a { color: var(--key); }
+.doc .updated { color: var(--muted); font-size: 14px; margin: 0 0 24px; }
 
 /* the desk */
 .desk { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start; padding: 0 40px 40px; max-width: 1440px; width: 100%; margin: 0 auto; }
@@ -100,12 +113,14 @@ a.button-link { color: var(--gold); }
 @media (max-width: 900px) {
   .top { padding: 18px 16px; }
   .top .tag { display: none; }
+  .top .links { gap: 14px; font-size: 13px; }
+  .doc { padding: 0 16px 40px; }
   .desk { grid-template-columns: 1fr; padding: 0 16px 24px; gap: 16px; }
   .window { height: auto; min-height: 0; }
   .editor { grid-template-columns: 1fr; }
   .gutter { display: none; }
-  .editor textarea { min-height: 260px; white-space: pre-wrap; word-break: break-all; }
-  .code { white-space: pre-wrap; word-break: break-all; max-height: 60vh; }
+  .editor textarea { min-height: 260px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .code { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; }
   .panel { position: static; }
   .window.stamped::after { width: 52px; height: 52px; right: 14px; bottom: 14px; }
   .foot { padding: 0 16px 20px; }

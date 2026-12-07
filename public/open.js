@@ -58,6 +58,7 @@ async function unlock() {
     $('window').classList.add('opened');
     $('file').textContent = countKeys(plaintext) ? '.env' : 'note';
     const keys = countKeys(plaintext);
+    $('download').textContent = keys ? 'Download as .env' : 'Download as .txt';
     $('meta').textContent = `${keys ? plural(keys, 'key') + ' · ' : ''}decrypted in this browser`;
     $('password').value = '';
     // Take the key out of the address bar and history.
@@ -154,10 +155,14 @@ $('open').addEventListener('click', unlock);
 $('password').addEventListener('keydown', (e) => e.key === 'Enter' && unlock());
 
 $('download').addEventListener('click', () => {
-  const blob = new Blob([$('plain').textContent], { type: 'text/plain' });
+  const text = $('plain').textContent;
+  const env = countKeys(text) > 0;
+  // Browsers won't save a file whose name starts with a dot (".env" arrives as "env.txt"), so name it sealnote.env.
+  // octet-stream keeps them from adding .txt to it.
+  const blob = new Blob([text], { type: env ? 'application/octet-stream' : 'text/plain' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = '.env';
+  a.download = env ? 'sealnote.env' : 'note.txt';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });

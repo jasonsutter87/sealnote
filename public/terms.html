@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>sealnote: terms and privacy</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <a href="/"><span class="seal" aria-hidden="true"></span><b>sealnote</b></a>
+    <span class="tag">Terms and privacy</span>
+    <nav class="links" aria-label="About sealnote"><a href="/">Send a note</a><a href="https://github.com/jasonsutter87/sealnote" rel="noopener">Open source on GitHub</a></nav>
+  </header>
+
+  <main class="doc">
+    <h1>Terms and privacy</h1>
+    <p class="updated">Last updated December 7, 2026. These terms cover the sealnote site at this address. sealnote is open-source software: if you run your own copy, you set your own terms.</p>
+
+    <h2>The short version</h2>
+    <ul>
+      <li>Your note is locked in your browser before it's sent. This site stores only scrambled text and can't read it.</li>
+      <li>Notes are erased once they're opened, or when they expire, after at most 7 days.</li>
+      <li>No accounts, no cookies, no tracking, no ads.</li>
+      <li>It's free and comes with no guarantees. For anything important, run your own copy.</li>
+      <li>Don't use it for anything illegal or harmful.</li>
+    </ul>
+
+    <h2>What this site stores</h2>
+    <p>For each note: the scrambled text, the settings needed to unlock it in a browser (never the password or the key), fingerprints (hashes) of the proof that lets the reader or sender delete it, and when it expires. That's all. The password and the link key never reach this site, so nobody here can unlock your note, even if asked to.</p>
+    <p>A note is deleted as soon as it's opened (if "destroy after it's opened once" is on), when the sender deletes it, or when it expires. Deleted notes are overwritten on disk so they can't be recovered. Nothing is backed up.</p>
+
+    <h2>What this site doesn't keep</h2>
+    <p>The site keeps no access logs and doesn't write your IP address to disk. It holds addresses briefly in memory to enforce fair-use limits (how many notes one network can create), and forgets them when the server restarts. It sets no cookies and loads nothing from other websites.</p>
+    <p>The site is reached through a network provider (Cloudflare) that handles the connection, so that provider sees your IP address and which pages you load, under its own privacy policy. It sees only the same scrambled text this site does.</p>
+
+    <h2>Using it fairly</h2>
+    <p>You may not use sealnote to:</p>
+    <ul>
+      <li>break the law, or share content that's illegal where you or the recipient are;</li>
+      <li>send malware, run scams or phishing, or pretend to be someone you're not;</li>
+      <li>harass, threaten or exploit anyone;</li>
+      <li>overload the site or get around its limits.</li>
+    </ul>
+    <p>Because notes can't be read here, abuse is handled from reports. If a sealnote link was used against you, open a report on <a href="https://github.com/jasonsutter87/sealnote/issues">GitHub</a> with the link's address (the part before <code>#</code>), and the note can be deleted. The site may delete notes or block networks that break these rules.</p>
+    <p>A sealnote is written by whoever sent it, not by sealnote. sealnote will never ask you for login details, codes or payments.</p>
+
+    <h2>No guarantees</h2>
+    <p>This site is a free demo, provided as is. It may be slow, unavailable, limited or reset at any time, and a note may be lost before it's read. Copy anything you need as soon as you open it. Don't rely on this site for anything that would cause harm if it failed. If that matters to you, run your own copy: it takes a few minutes.</p>
+    <p>To the extent the law allows, sealnote and the people who run it aren't liable for any loss or damage from using the site or from notes sent through it. The software is licensed under the <a href="https://github.com/jasonsutter87/sealnote/blob/main/LICENSE">MIT License</a>.</p>
+
+    <h2>What it can't protect against</h2>
+    <p>sealnote protects a note while it's being delivered. It can't stop the person you send it to from copying it, and it can't protect a device that's already compromised. The full list is in <a href="https://github.com/jasonsutter87/sealnote/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+
+    <h2>Changes and contact</h2>
+    <p>These terms may change. The date at the top shows the latest version. Questions, problems or security reports go to the <a href="https://github.com/jasonsutter87/sealnote">GitHub repository</a>, where security issues can be reported privately.</p>
+  </main>
+</body>
+</html>

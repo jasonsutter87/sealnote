@@ -12,7 +12,7 @@ Someone has sent you something private, like a password or a set of keys. Here's
 
 1. **Open the link.** It came by email or chat. You'll see a scrambled note and a password box.
 2. **Type the password.** It came separately, usually by text message or on a call.
-3. **Copy it right away.** Press **Copy** or **Download as .env**. By default the note is deleted from the server as soon as you open it, so the open tab holds the only copy.
+3. **Copy it right away.** Press **Copy** or **Download** (a `.txt` file, or a `.env` file for settings files). By default the note is deleted from the server as soon as you open it, so the open tab holds the only copy.
 
 ![A sealed note waiting for its password](docs/images/3-reader-sealed.png)
 

@@ -23,6 +23,7 @@ const ID_RE = /^[A-Za-z0-9_-]{22}$/;
 
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
+  '/terms': ['terms.html', 'text/html; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/crypto.js': ['crypto.js', 'text/javascript; charset=utf-8'],
   '/create.js': ['create.js', 'text/javascript; charset=utf-8'],
