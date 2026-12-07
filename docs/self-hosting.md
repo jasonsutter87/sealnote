@@ -112,6 +112,18 @@ curl https://secrets.example.com/healthz     # {"ok":true}
 
 Then seal a test note, open it in a private window, and check that the link stops working afterwards.
 
+## Usage counts
+
+sealnote keeps daily totals of page loads and of notes sealed, read, edited, deleted and expired, for about a year. Each total is a date, a kind of event and a number: no addresses, no note ids, nothing about who. They're written once a minute and never leave the server. To see them:
+
+```sh
+docker exec sealnote node server.js stats                     # docker run
+docker compose exec sealnote node server.js stats             # Compose
+node server.js stats                                          # Node directly
+```
+
+Add `--days 90` for a longer period, or `--json` for machine-readable output. If your terms page promises anything different, update it.
+
 ## Backups
 
 **Skip them for this app.** The database holds only scrambled notes that expire within 7 days, and a backup would keep copies of notes the app has erased. If your host snapshots volumes automatically, leave this volume out.
