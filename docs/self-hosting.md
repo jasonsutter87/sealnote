@@ -137,5 +137,6 @@ The database upgrades itself on start. Notes that expired while the server was d
 
 ## Running it for clients
 
+- **Write your own terms.** `/terms` serves `public/terms.html`, which describes the demo instance: who runs it, the network provider in front of it, where to report abuse. Edit it to match how you run yours, or delete the link from the three page headers.
 - Use a domain your clients will recognize, such as `secrets.yourcompany.com`. Links from an unfamiliar domain look like phishing.
 - Tell clients once how it works: a link by email, a password by text. The [README](../README.md#got-a-sealnote-link) is written for them, so you can send them there.
